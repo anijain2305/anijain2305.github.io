@@ -1,0 +1,6 @@
+{{ define "main" }}
+<div class="post">
+  <p class="site-desc">{{ site.Params.description }}</p>
+  {{ partial "post-list.html" (where site.RegularPages "Section" "posts") }}
+</div>
+{{ end }}

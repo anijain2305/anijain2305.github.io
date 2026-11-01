@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} | {{ site.Title }}{{ end }}</title>
+<meta name="description" content="{{ or .Description site.Params.description }}">
+<meta name="author" content="{{ site.Params.author }}">
+<link rel="canonical" href="{{ .Permalink }}">
+{{ with site.Home.OutputFormats.Get "rss" }}<link rel="alternate" type="application/rss+xml" href="{{ .RelPermalink }}" title="{{ site.Title }}">{{ end }}
+<link rel="stylesheet" href="{{ "css/site.css" | relURL }}">
+{{ range .Params.article_css }}{{ with $.Resources.Get . }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ else }}{{ errorf "%s: missing article_css %q" $.File.Path . }}{{ end }}{{ end }}
+</head>
+<body>
+<header class="site-header"><nav class="site-nav">
+  <a class="site-name" href="{{ "" | relURL }}">{{ site.Title }}</a>
+  <span class="site-links"><a href="{{ "posts/" | relURL }}">Posts</a><a href="{{ "index.xml" | relURL }}">RSS</a></span>
+</nav></header>
+<main>{{ block "main" . }}{{ end }}</main>
+<footer class="site-footer">&copy; {{ now.Year }} {{ site.Params.author }}</footer>
+{{ range .Params.article_js }}{{ with $.Resources.Get . }}<script src="{{ .RelPermalink }}"></script>{{ else }}{{ errorf "%s: missing article_js %q" $.File.Path . }}{{ end }}{{ end }}
+</body>
+</html>

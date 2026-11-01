@@ -1,0 +1,25 @@
+baseURL = 'https://anijain2305.github.io/'
+locale = 'en-us'
+title = 'Animesh Jain'
+timeZone = 'America/Los_Angeles'
+disableKinds = ['taxonomy', 'term']
+
+[params]
+  author = 'Animesh Jain'
+  description = 'Notes on machine learning systems and engineering.'
+  issuesURL = 'https://github.com/anijain2305/anijain2305.github.io/issues'
+
+[frontmatter]
+  lastmod = ['lastmod', 'date']
+
+[permalinks.page]
+  posts = '/posts/:slug/'
+
+[caches.images]
+  dir = ':cacheDir/images'
+
+# Hugo blocks .html content files by default. Interactive posts are trusted,
+# author-owned HTML page bundles, so allow them (org stays blocked). Raw HTML in
+# Markdown remains disabled (markup.goldmark.renderer.unsafe = false).
+[security]
+  allowContent = ['! ^text/org$']

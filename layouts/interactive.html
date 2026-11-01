@@ -1,0 +1,7 @@
+{{ define "main" }}
+<article class="interactive">
+  {{ partial "post-header.html" . }}
+  {{ .Content }}
+  <div class="post">{{ partial "errata.html" . }}</div>
+</article>
+{{ end }}

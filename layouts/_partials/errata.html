@@ -1,0 +1,9 @@
+<section id="errata" class="errata" aria-labelledby="errata-title">
+  <h2 id="errata-title" class="errata-title">Corrections and errata</h2>
+  {{- with .Params.errata }}
+  <ul>{{ range . }}<li><strong>{{ time.Format "January 2, 2006" .date }}:</strong> {{ .text | markdownify }}</li>{{ end }}</ul>
+  {{- else }}
+  <p>No substantive corrections yet.</p>
+  {{- end }}
+  {{ with site.Params.issuesURL }}<p class="feedback">Spotted an error? <a href="{{ . }}">Open an issue</a>.</p>{{ end }}
+</section>
