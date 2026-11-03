@@ -207,6 +207,20 @@ td.up .change { color: #b02a2a; }
 .rule-label { color: #2a78d6; font-size: 12px; font-weight: 700; text-transform: uppercase;
               letter-spacing: 0.06em; }
 .dtable { font-size: 13px; width: 100%; }
+.formulas { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+            padding: 12px 18px; margin: 14px 0; }
+.f-row { display: grid; grid-template-columns: 170px 18px auto; column-gap: 6px; align-items: baseline;
+         padding: 6px 0; }
+.f-row + .f-row { border-top: 1px solid var(--grid); }
+.f-lhs { text-align: right; font-weight: 600; white-space: nowrap; }
+.f-def .f-lhs { font-weight: 400; }
+.f-eq { text-align: center; color: var(--text-secondary); }
+.f-rhs { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 17px; }
+.f-lhs i, .f-lhs sub, .f-rhs i, .dtable th i, .dtable th sub { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; }
+.f-def .f-lhs { font-size: 17px; }
+.f-note { grid-column: 3; color: var(--muted); font-size: 13px; }
+.dtable caption { caption-side: bottom; text-align: left; color: var(--text-secondary); font-size: 13px;
+                  padding-top: 6px; }
 .rk-chart { font-size: 12px; width: min(1180px, calc(100vw - 48px)); position: relative; left: 50%;
             transform: translateX(-50%); }
 .rk-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
@@ -215,6 +229,10 @@ td.up .change { color: #b02a2a; }
 .rk-chip { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
            padding: 1px 10px; cursor: pointer; color: var(--muted); text-decoration: line-through; }
 .rk-chip.on { color: var(--text-primary); border-color: var(--axis); text-decoration: none; }
+.rk-sort { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
+           padding: 1px 10px; cursor: pointer; color: var(--text-secondary); }
+.rk-sort.on { background: #2a78d6; color: #fff; border-color: #2a78d6; }
+
 .rk-legend { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 6px 0 10px; color: var(--text-secondary); }
 .rk-leg-group { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; border: 1.5px solid;
                 border-radius: 6px; padding: 4px 10px; }

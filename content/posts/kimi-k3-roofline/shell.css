@@ -5,3 +5,6 @@
   .blog pre, .rk-chart { overflow-x: auto; }
   .blog code { overflow-wrap: anywhere; }
 }
+@media (max-width: 700px) {
+  .ctx-toggle { top: auto; bottom: 12px; right: 12px; }
+}

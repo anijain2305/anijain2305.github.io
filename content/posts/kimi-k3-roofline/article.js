@@ -18,6 +18,18 @@ for (const row of document.querySelectorAll(".rk-row[data-tip]")) {
   row.addEventListener("mousemove", show); row.addEventListener("focus", () => show());
   row.addEventListener("mouseleave", () => tip.hidden = true); row.addEventListener("blur", () => tip.hidden = true);
 }
+// sort ascending, the biggest last; both contexts' charts follow the same choice
+for (const btn of document.querySelectorAll(".rk-sort"))
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.sort;
+    for (const b of document.querySelectorAll(".rk-sort")) b.classList.toggle("on", b.dataset.sort === key);
+    for (const box of document.querySelectorAll(".rk-rows")) {
+      const rows = [...box.children];
+      rows.sort((a, b) => (parseFloat(a.dataset[key]) - parseFloat(b.dataset[key]))
+                          || parseFloat(a.dataset.step) - parseFloat(b.dataset.step));
+      for (const r of rows) box.append(r);
+    }
+  });
 const rkOn = (key, val) => document.querySelector(`.rk-chip[data-key="${key}"][data-val="${val}"]`).classList.contains("on");
 for (const chip of document.querySelectorAll(".rk-chip"))
   chip.addEventListener("click", () => {
@@ -27,5 +39,5 @@ for (const chip of document.querySelectorAll(".rk-chip"))
     }
     for (const row of document.querySelectorAll(".rk-row[data-fam]"))
       row.hidden = !rkOn("fam", row.dataset.fam) ||
-        (row.dataset.fam !== "1" && (!rkOn("v", row.dataset.v) || !rkOn("tr", row.dataset.tr)));
+        (row.dataset.fam !== "1" && !rkOn("v", row.dataset.v));
   });
