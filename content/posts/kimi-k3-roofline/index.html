@@ -3,7 +3,7 @@ title: "Roofline Analysis for Kimi K3"
 description: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s."
 summary: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-11-03T14:53:00-08:00
+lastmod: 2026-11-03T15:06:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
@@ -2405,7 +2405,7 @@ can go below the list. -->
 <h1 id="sec-methodology">Appendix B: Methodology</h1>
 
 <ul>
-<li>Kernel benchmarks: GB300 devserver (shared), CUDA-graph replays for GEMMs,
+<li>Kernel benchmarks: a shared 4-GPU GB300 machine, CUDA-graph replays for GEMMs,
   minimum over repeats where other jobs interfered.</li>
 <li>DistMoE: EP 4 over NVLink, Kimi K3's 14 / 28 local experts, balanced routing,
   25% scratch headroom; GEMM kernel time separated from helper kernels.</li>
@@ -2511,7 +2511,7 @@ twice a forward's bytes.</p>
 </ul>
 <h2 id="sec-methodology-5">B.5 Communication Experiments</h2>
 
-<p><strong>Hardware.</strong> Within one host: a 4-GPU GB300 devserver (152 SMs per GPU,
+<p><strong>Hardware.</strong> Within one host: a 4-GPU GB300 machine (152 SMs per GPU,
 NVLink between the GPUs). Across hosts: a GB300 NVL72 cluster with 4 GPUs per
 host and one 800 Gb/s XDR InfiniBand NIC per GPU.</p>
 <ul>
@@ -2568,15 +2568,6 @@ its partner in the second half, which only receives; every rank also computes,
 and each reports its own compute slowdown. Within one host the pair is 2 GPUs
 over NVLink; across hosts it is rank <code>i</code> on one host and rank <code>i</code> on the other,
 4 pairs at once, so each transfer uses its own NIC.</p>
-<p><strong>Running on the cluster.</strong> The job image is a small conda environment
-(PyTorch, numpy, nvidia-ml-py) packed into a package at submission. Inside the
-job, the GPU driver library and a consistent pair of InfiniBand userspace
-libraries (verbs and its mlx5 provider) had to be put on the loader path; the
-host's default provider link was broken, which made InfiniBand invisible to
-NCCL. Each node's rendezvous rank comes from its position in the job's host
-list.
-The scripts and a step-by-step log of the runs are in
-<code>scripts/memory_study/msl_gb300/</code>.</p>
 <h2 id="sec-methodology-6">B.6 Kernel Efficiency at Each Config&#x27;s Shapes</h2>
 
 <p>The measurements behind the practical roofline's compute ops (<a href="#sec-compute_roofline-2-1">Section 5.2.1</a>),
