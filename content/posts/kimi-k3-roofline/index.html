@@ -3,19 +3,19 @@ title: "Roofline Analysis for Kimi K3"
 description: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s."
 summary: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-11-03T15:06:00-08:00
+lastmod: 2026-11-03T16:12:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
 params:
   article_css: ["article.css", "shell.css"]
   article_js: ["article.js"]
-  errata: []
+  errata:
+    - date: 2026-11-03
+      text: "Corrected Section 8.3: interleaving with v = 2 beats plain 1F1B in every PP family, but v = 4 is slower than plain 1F1B with PP 16 at 8K. Fixed the cross-domain FSDP formula in Section 6.2 (a one-NIC ring reaches 0.82 of line rate, not 0.92) and several numbers that disagreed between sections."
 ---
 <div class="viz-root"><div class="wrap"><div class="blog">
 <div class="ctx-toggle">Charts at <button data-ctx="8K" class="on">8K</button><button data-ctx="32K">32K</button></div>
-
-<!-- One paragraph: the question and the answer. -->
 
 <p>If you haven't read it yet, start with Edward Yang's excellent
 <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of DeepSeek-V3</a>, which
@@ -25,15 +25,26 @@ DeepSeek-V3 analysis did not need to explore:</p>
 <ul>
 <li><strong>A 4x bigger model on fewer GPUs.</strong> 2.78T parameters (vs 671B) on 512
   GB200s (vs 2,048 H800s), so memory is tight from the start.</li>
-<li><strong>Deeper, with longer context.</strong> 93 layers (vs 61) at up to 32K tokens, so
-  activations outgrow FSDP and EP, so we also investigate context and
-  tensor parallelism.</li>
+<li><strong>Deeper, with longer context.</strong> 93 layers (vs 61) at up to 32K tokens:
+  activations outgrow what FSDP and EP can fit, so we also investigate context
+  and tensor parallelism.</li>
 <li><strong>Attention residuals.</strong> Each layer reads from many earlier layers, which
   complicates pipeline parallelism.</li>
 <li><strong>Built to actually run.</strong> The goal is to train this model in TorchTitan, so
   we trade paper idealizations for practical choices: DistMoE for the experts,
-  more precise memory and latency models, and numbers checked against PyTorch.</li>
+  more precise memory and latency models, and memory and compute checked
+  against fake-process-group runs in PyTorch.</li>
 </ul>
+<p><strong>The answer, in short.</strong> At 8K context, interleaved PP 8 with CP 2 or TP 2
+leads, at about 22 s per step. At 32K, memory forces every config into a 4-way
+split, and three configs tie within about a second: PP 8 interleaved with
+TP 4, PP 16 interleaved with CP 4, and FSDP 512 with TP 4. FSDP 512 without
+PP falls far behind at 8K: each expert shard's weights are gathered across NVL
+domains through one NIC per domain, and hiding that traffic slows the compute
+it overlaps. The rest of the post builds up to this, one piece at a time:
+memory (<a href="#sec-memory">Section 3</a>, <a href="#sec-sharding">Section 4</a>), compute (<a href="#sec-compute_roofline">Section 5</a>),
+communication (<a href="#sec-communication">Section 6</a>), pipelines (<a href="#sec-step">Section 7</a>) and the ranking
+(<a href="#sec-ranking">Section 8</a>).</p>
 <hr class="section-sep">
 <nav class="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Kimi K3 at a Glance</a></li><li><a href="#sec-cluster">2. The Cluster and the Training Run</a></li><li><a href="#sec-memory">3. The Memory Problem</a></li><li><a href="#sec-sharding">4. Using Parallelism to Fit the Model</a></li><li><a href="#sec-compute_roofline">5. The Compute Roofline</a></li><li><a href="#sec-communication">6. Communication</a></li><li><a href="#sec-step">7. Pipelines: Hops and Schedules</a></li><li><a href="#sec-ranking">8. Ranking</a></li><li><a href="#sec-open_problems">9. Open Problems</a></li><li><a href="#sec-insights">Appendix A: Insights</a></li><li><a href="#sec-methodology">Appendix B: Methodology</a></li></ol></nav>
 <hr class="section-sep">
@@ -442,11 +453,13 @@ leans on.</p>
 <ul>
 <li>512 GB200 GPUs, each with 192 GB of HBM, 2.5 PFLOPS of dense bf16 compute and
   5 PFLOPS in FP8.</li>
-<li>The GPUs sit in 8 <strong>NVL domains</strong> of 64: an NVL domain is a group of GPUs
-  connected to each other by NVLink. Inside an NVL domain every GPU reaches
-  every other at 900 GB/s per direction; between NVL domains traffic goes over
-  InfiniBand: each GPU has two 400 Gb/s NICs, 100 GB/s per direction -- 9x
-  slower. Which parallelism lands on which link turns out to matter a lot
+<li>The GPUs sit in 8 <strong>NVL domains</strong> of 64 (64 of each NVL72 rack's 72 GPUs):
+  an NVL domain is a group of GPUs connected to each other by NVLink. Inside
+  an NVL domain every GPU reaches every other at 900 GB/s per direction, of
+  which collectives over 64 GPUs reach about 640 GB/s. Between NVL domains
+  traffic goes over InfiniBand: on this cluster each GPU has two 400 Gb/s
+  NICs, 100 GB/s per direction, about 6x slower than NVLink collectives.
+  Which parallelism lands on which link turns out to matter a lot
   (<a href="#sec-communication">Section 6</a>).</li>
 </ul>
 <h2 id="sec-cluster-2">2.2 The Training Run</h2>
@@ -473,11 +486,6 @@ leans on.</p>
 </ul>
 <hr class="section-sep">
 <h1 id="sec-memory">3. The Memory Problem</h1>
-
-<!-- Order: persistent state (unsharded) -> saved activations -> remat ->
-DistMoE -> MXFP8 -> (next) sharding. All numbers per GPU, bf16 compute, one
-microbatch of one sequence, before any sharding. Detailed version:
-kimi_k3_params.html. -->
 
 <p>Kimi K3 has 2.78T parameters. <em>Stored in fp32, the weights alone are 11.1 TB,
 58 times one GPU's 192 GB.</em> But weights are only part of what lives in GPU memory
@@ -808,8 +816,8 @@ backward. On top of full remat, that adds four things:</p>
 <tbody>
 <tr>
 <td>Full remat (stash + recompute peak)</td>
-<td>21.3 GB</td>
-<td>84.9 GB</td>
+<td>21.2 GB</td>
+<td>85.0 GB</td>
 </tr>
 <tr>
 <td>DistMoE stashed inputs</td>
@@ -945,7 +953,8 @@ through DistMoE's own MXFP8 kernels; the dense linears stay in bf16. Memory
 barely changes: <strong>with full remat, a layer stashes only
 its bf16 input, so there is little left for MXFP8 to shrink.</strong> DistMoE still
 stashes its input in bf16, and its scratch shrinks by only about 6% (23.6 to
-22.2 GB at 8K), since most of its temporaries stay in bf16.</p>
+22.2 GB at 8K), since most of its temporaries stay in bf16. The rest of the
+post keeps the bf16 figure, 23.6 GB, a slightly conservative bound.</p>
 <h2 id="sec-memory-6">3.6 Where We Stand</h2>
 
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><svg viewBox="0 0 760 160" width="100%" role="img" aria-label="persistent state and activations at 8K, log2 axis">
@@ -1057,8 +1066,10 @@ state across those 512 copies, in three stages:</p>
 of the fp32 master weights cannot run a forward pass on them, so it needs a
 separate copy of the weights in the format the matmuls use: the <strong>compute
 weights</strong>: MXFP8 for the routed experts, about 1 byte per parameter, and bf16
-for everything else. Under ZeRO-1 and ZeRO-2 every GPU holds the whole model's
-compute weights: 2.84 TB, now the largest thing left.</p>
+for everything else. (FSDP gathers the experts in bf16 and frees that buffer
+once their MXFP8 copy is built; the fake runs in <a href="#sec-sharding-8">Section 4.8</a> agree.) Under
+ZeRO-1 and ZeRO-2 every GPU holds the whole model's compute weights: 2.84 TB,
+which after ZeRO-2 is the largest thing left.</p>
 <p>Let's see what each step does to the memory per GPU (green: less than the row
 above, red: more), then walk through the rows.</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><table class="dtable"><tr><th>Per GPU</th><th>Master + optimizer</th><th>Gradients</th><th>Activations</th><th>Compute weights (MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>No sharding</td><td>22.2 TB</td><td>11.1 TB</td><td>56.0 GB</td><td>-</td><td><b>33.4 TB</b></td><td>174.06</td></tr><tr><td>ZeRO-1</td><td style="background: rgba(0, 131, 0, 0.12)">49.5 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>56.0 GB</td><td style="background: rgba(227, 73, 72, 0.15)">2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>14.1 TB</b></td><td>73.24</td></tr><tr><td>ZeRO-2</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12)">24.8 GB<span class="sub">1/512</span></td><td>56.0 GB</td><td>2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>2.97 TB</b></td><td>15.46</td></tr><tr><td>ZeRO-3 / FSDP</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(227, 73, 72, 0.15)">267 GB<span class="sub">24.8 GB + 242 GB (2 x <b>896 experts</b>)</span></td><td>56.0 GB</td><td style="background: rgba(0, 131, 0, 0.12)">61.8 GB<span class="sub">2 x <b>896 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>434 GB</b></td><td>2.26</td></tr><tr><td>FSDP + EP 64</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12)">33.5 GB<span class="sub">24.8 GB + 8.77 GB (2 x <b>14 experts</b>)</span></td><td style="background: rgba(227, 73, 72, 0.15)">71.9 GB<span class="sub">incl. 16.2 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">3.46 GB<span class="sub">2 x <b>14 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>158 GB</b></td><td>0.82</td></tr></table></div><div class="ctx-fig" data-ctx="32K" hidden><table class="dtable"><tr><th>Per GPU</th><th>Master + optimizer</th><th>Gradients</th><th>Activations</th><th>Compute weights (MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>No sharding</td><td>22.2 TB</td><td>11.1 TB</td><td>224 GB<span class="sub">incl. 1.16 GB DistMoE indices</span></td><td>-</td><td><b>33.6 TB</b></td><td>174.93</td></tr><tr><td>ZeRO-1</td><td style="background: rgba(0, 131, 0, 0.12)">49.5 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>224 GB<span class="sub">incl. 1.16 GB DistMoE indices</span></td><td style="background: rgba(227, 73, 72, 0.15)">2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>14.2 TB</b></td><td>74.12</td></tr><tr><td>ZeRO-2</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12)">24.8 GB<span class="sub">1/512</span></td><td>224 GB<span class="sub">incl. 1.16 GB DistMoE indices</span></td><td>2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>3.14 TB</b></td><td>16.34</td></tr><tr><td>ZeRO-3 / FSDP</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(227, 73, 72, 0.15)">267 GB<span class="sub">24.8 GB + 242 GB (2 x <b>896 experts</b>)</span></td><td>224 GB<span class="sub">incl. 1.16 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">61.8 GB<span class="sub">2 x <b>896 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>602 GB</b></td><td>3.13</td></tr><tr><td>FSDP + EP 64</td><td>49.5 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12)">33.5 GB<span class="sub">24.8 GB + 8.77 GB (2 x <b>14 experts</b>)</span></td><td style="background: rgba(227, 73, 72, 0.15)">288 GB<span class="sub">incl. 64.8 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">3.46 GB<span class="sub">2 x <b>14 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12)"><b>374 GB</b></td><td>1.95</td></tr></table></div></div>
@@ -1319,7 +1330,7 @@ matmuls run less efficiently. The performance roofline will have to weigh this.<
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="468.64482351143295" y="167.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">153 GB</text>
 </svg></div></div>
 
-<div class="rule" id="insight-sharding-2"><div class="rule-label">Insight</div><p>When activations are what overflow, reach for CP or TP before pipeline parallelism. Both split the tokens of a sequence, and activations are the only part of GPU memory that grows with them, so they cut exactly the part that is too big. The sharding of weights, gradients and optimizer state stays as it was.</p></div>
+<div class="rule" id="insight-sharding-2"><div class="rule-label">Insight</div><p>For memory alone, when activations are what overflow, reach for CP or TP before pipeline parallelism. Both split the tokens of a sequence, and activations are the only part of GPU memory that grows with them, so they cut exactly the part that is too big. The sharding of weights, gradients and optimizer state stays as it was. For speed it is another matter: without PP, CP and TP are the slowest configs of all (<a href="#sec-ranking-1">Section 8.1</a>).</p></div>
 
 <h2 id="sec-sharding-5">4.5 Pipeline Parallelism</h2>
 
@@ -1339,9 +1350,9 @@ only thing that matters:</p>
 model shards with PP.</p>
 <p>Pipeline parallelism (PP) cuts the model into stages of consecutive layers and
 gives each stage its own group of GPUs. With PP 8, for example, there are eight
-stages of 12 layers, each on 64 GPUs (one NVL domain). Inside a stage we use
-FSDP and EP as before, over the stage's GPUs, so EP becomes 64 (32 with PP 16,
-which the table below also shows).</p>
+stages of about 12 layers (93 does not divide evenly), each on 64 GPUs (one NVL
+domain). Inside a stage we use FSDP and EP as before, over the stage's GPUs, so
+EP stays 64 (it drops to 32 with PP 16, which the table below also shows).</p>
 <p>What PP does to memory:</p>
 <ul>
 <li><strong>Each GPU only stores its stage.</strong> But 1/P of the layers, sharded over 512/P
@@ -1362,10 +1373,10 @@ which the table below also shows).</p>
 
 <p>Here are PP 8 and PP 16 under ZeRO-1, with each sequence split by
 CP or TP (master weights and optimizer state are 45 GB per GPU in every row):</p>
-<p><strong>PP 8</strong> (eight stages of 12 layers, 64 GPUs each, so FSDP 64 and EP 64 within a stage):</p>
+<p><strong>PP 8</strong> (eight stages of 11-12 layers, 64 GPUs each, so FSDP 64 and EP 64 within a stage):</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><table class="dtable"><tr><th>PP 8, ZeRO-1 (FSDP 64, EP 64)</th><th>Activations</th><th>Gradients (stage)</th><th>Compute weights (stage, MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>PP 8, CP 1, TP 1<span class="sub">32 microbatches per pipeline</span></td><td>73.3 GB<span class="sub">incl. 16.9 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>192 GB</b><span class="sub">over 192 GB</span></td><td>1.00</td></tr><tr><td>PP 8, CP 2, TP 1<span class="sub">64 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">36.7 GB<span class="sub">incl. 8.46 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>155 GB</b><span class="sub">fits</span></td><td>0.81</td></tr><tr><td>PP 8, CP 1, TP 2<span class="sub">64 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">36.7 GB<span class="sub">incl. 8.46 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">37.4 GB</td><td style="background: rgba(0, 131, 0, 0.12)">13.2 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>133 GB</b><span class="sub">fits</span></td><td>0.69</td></tr><tr><td>PP 8, CP 4, TP 1<span class="sub">128 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">18.3 GB<span class="sub">incl. 4.23 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>137 GB</b><span class="sub">fits</span></td><td>0.71</td></tr><tr><td>PP 8, CP 1, TP 4<span class="sub">128 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">18.3 GB<span class="sub">incl. 4.23 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">29.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)">9.36 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>103 GB</b><span class="sub">fits</span></td><td>0.54</td></tr></table></div><div class="ctx-fig" data-ctx="32K" hidden><table class="dtable"><tr><th>PP 8, ZeRO-1 (FSDP 64, EP 64)</th><th>Activations</th><th>Gradients (stage)</th><th>Compute weights (stage, MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>PP 8, CP 1, TP 1<span class="sub">8 microbatches per pipeline</span></td><td>293 GB<span class="sub">incl. 67.6 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>412 GB</b><span class="sub">over 192 GB</span></td><td>2.15</td></tr><tr><td>PP 8, CP 2, TP 1<span class="sub">16 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">147 GB<span class="sub">incl. 33.8 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>265 GB</b><span class="sub">over 192 GB</span></td><td>1.38</td></tr><tr><td>PP 8, CP 1, TP 2<span class="sub">16 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">147 GB<span class="sub">incl. 33.8 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">37.4 GB</td><td style="background: rgba(0, 131, 0, 0.12)">13.2 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>243 GB</b><span class="sub">over 192 GB</span></td><td>1.26</td></tr><tr><td>PP 8, CP 4, TP 1<span class="sub">32 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">73.3 GB<span class="sub">incl. 16.9 GB DistMoE indices</span></td><td>52.6 GB</td><td>20.8 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>192 GB</b><span class="sub">over 192 GB</span></td><td>1.00</td></tr><tr><td>PP 8, CP 1, TP 4<span class="sub">32 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">73.3 GB<span class="sub">incl. 16.9 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">29.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)">9.36 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>158 GB</b><span class="sub">fits</span></td><td>0.82</td></tr></table></div></div>
 
-<p><strong>PP 16</strong> (sixteen stages of 6 layers, 32 GPUs each, so FSDP 32 and EP 32 within a stage):</p>
+<p><strong>PP 16</strong> (sixteen stages of 5-6 layers, 32 GPUs each, so FSDP 32 and EP 32 within a stage):</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><table class="dtable"><tr><th>PP 16, ZeRO-1 (FSDP 32, EP 32)</th><th>Activations</th><th>Gradients (stage)</th><th>Compute weights (stage, MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>PP 16, CP 1, TP 1<span class="sub">64 microbatches per pipeline</span></td><td>66.1 GB<span class="sub">incl. 9.66 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>162 GB</b><span class="sub">fits</span></td><td>0.84</td></tr><tr><td>PP 16, CP 2, TP 1<span class="sub">128 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">33.0 GB<span class="sub">incl. 4.83 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>129 GB</b><span class="sub">fits</span></td><td>0.67</td></tr><tr><td>PP 16, CP 1, TP 2<span class="sub">128 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">33.0 GB<span class="sub">incl. 4.83 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">29.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)">9.36 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>118 GB</b><span class="sub">fits</span></td><td>0.61</td></tr><tr><td>PP 16, CP 4, TP 1<span class="sub">256 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">16.5 GB<span class="sub">incl. 2.42 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>112 GB</b><span class="sub">fits</span></td><td>0.59</td></tr><tr><td>PP 16, CP 1, TP 4<span class="sub">256 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">16.5 GB<span class="sub">incl. 2.42 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">26.0 GB</td><td style="background: rgba(0, 131, 0, 0.12)">7.46 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>95.3 GB</b><span class="sub">fits</span></td><td>0.50</td></tr></table></div><div class="ctx-fig" data-ctx="32K" hidden><table class="dtable"><tr><th>PP 16, ZeRO-1 (FSDP 32, EP 32)</th><th>Activations</th><th>Gradients (stage)</th><th>Compute weights (stage, MXFP8)</th><th>Total</th><th>x GPU</th></tr><tr><td>PP 16, CP 1, TP 1<span class="sub">16 microbatches per pipeline</span></td><td>264 GB<span class="sub">incl. 38.7 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>360 GB</b><span class="sub">over 192 GB</span></td><td>1.88</td></tr><tr><td>PP 16, CP 2, TP 1<span class="sub">32 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">132 GB<span class="sub">incl. 19.3 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>228 GB</b><span class="sub">over 192 GB</span></td><td>1.19</td></tr><tr><td>PP 16, CP 1, TP 2<span class="sub">32 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">132 GB<span class="sub">incl. 19.3 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">29.8 GB</td><td style="background: rgba(0, 131, 0, 0.12)">9.36 GB</td><td style="background: rgba(227, 73, 72, 0.15)"><b>217 GB</b><span class="sub">over 192 GB</span></td><td>1.13</td></tr><tr><td>PP 16, CP 4, TP 1<span class="sub">64 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">66.1 GB<span class="sub">incl. 9.66 GB DistMoE indices</span></td><td>37.4 GB</td><td>13.2 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>162 GB</b><span class="sub">fits</span></td><td>0.84</td></tr><tr><td>PP 16, CP 1, TP 4<span class="sub">64 microbatches per pipeline</span></td><td style="background: rgba(0, 131, 0, 0.12)">66.1 GB<span class="sub">incl. 9.66 GB DistMoE indices</span></td><td style="background: rgba(0, 131, 0, 0.12)">26.0 GB</td><td style="background: rgba(0, 131, 0, 0.12)">7.46 GB</td><td style="background: rgba(0, 131, 0, 0.12)"><b>145 GB</b><span class="sub">fits</span></td><td>0.75</td></tr></table></div></div>
 
 <div class="note"><div class="note-label">Side note</div><p>PP 16's activations are 7 GB smaller than PP 8's only because DistMoE's routing indices shrink with EP (32 instead of 64). Everything else in flight is the same: the first stage holds 8 microbatches x 12 layers with PP 8, and 16 x 6 with PP 16, 96 layer-microbatches either way.</p></div>
@@ -1375,8 +1386,8 @@ CP or TP (master weights and optimizer state are 45 GB per GPU in every row):</p
 CP 4 or TP 4, and PP 8 with CP 4 sits on the same line: ZeRO-1's unsharded
 stage (73 GB with PP 8: bf16 dense weights and fp32 gradients) comes on top of
 the activations and of DistMoE's index arrays, which with 1F1B pile up for
-every microbatch in flight. And TP finally pays off: TP 2 beats CP 2 by 23 GB
-with PP 8, 133 against 155 GB at 8K.</p>
+every microbatch in flight. And TP finally pays off: TP 2 beats CP 2 by about
+22 GB with PP 8, 133 against 155 GB at 8K.</p>
 <div class="rule" id="insight-sharding-4"><div class="rule-label">Insight</div><p>Once EP shrinks the routed experts on each GPU, and ZeRO-1 (common with PP) keeps the stage's weights and gradients unsharded all step, the dense weights become a large share of what each GPU holds, and only TP splits them. Under FSDP alone, only two layers are ever gathered, so TP gains little over CP for memory. Details in <a href="#sec-methodology-3">Appendix B.3</a>.</p></div>
 
 <h2 id="sec-sharding-6">4.6 Interleaved Pipeline Parallelism</h2>
@@ -1421,7 +1432,7 @@ split, so the two contexts give the same numbers:</p>
 smaller chunks hold fewer layers in flight. Every config that fits with 1F1B
 still fits interleaved: at 32K, PP 8 with TP 4 and PP 16 with CP 4 or TP 4 fit
 at every <code>v</code> (<a href="#sec-sharding-7">Section 4.7</a>).</p>
-<div class="note"><div class="note-label">Side note</div><p>The attention residuals' blocks do not add to this. With interleaving, TorchTitan's cache transport keeps on each rank the blocks a microbatch has already brought there, so a hop carries only the new ones. Those cached blocks are the same tensors the stash already counts.</p></div>
+<div class="note"><div class="note-label">Side note</div><p>The attention residuals' blocks do not add to this. With interleaving, TorchTitan's cache transport (<a href="#sec-step-2">Section 7.2</a>) keeps on each rank the blocks a microbatch has already brought there, so a hop carries only the new ones. Those cached blocks are the same tensors the stash already counts.</p></div>
 
 <h2 id="sec-sharding-7">4.7 What Fits</h2>
 
@@ -1433,7 +1444,7 @@ red: does not):</p>
 the answer: what fits with 1F1B fits interleaved, and what does not, does not.</p>
 <h2 id="sec-sharding-8">4.8 How Close Are We to a Real Run?</h2>
 
-<p>Every number so far comes from a paper model. Checking it on 512 GPUs would be
+<p>Every number so far comes from the model. Checking it on 512 GPUs would be
 expensive, but PyTorch has a neat trick: a <strong>fake process group</strong>. One process
 plays a single rank of the 512-GPU job. Collectives do no communication, but
 every tensor that rank would allocate is allocated for real, so the step's peak
@@ -1595,13 +1606,14 @@ attention).</p>
 <tr><td><b>Total</b></td><td></td><td></td><td><b>16.4 s</b></td><td></td></tr>
 </table></div></div>
 
-<p>15.6 s per step at 8K and 16.5 s at 32K. Two things stand out:</p>
+<p>15.6 s per step at 8K and 16.4 s at 32K. Two things stand out:</p>
 <ul>
 <li><strong>The dense linears cost about twice as much as the routed experts.</strong> Experts
   are 98% of the parameters, but a token touches about 54B dense parameters and
   only 49B expert ones, and the dense ones run in bf16 at half the FP8 rate.</li>
-<li><strong>The compute part is the same for every config.</strong> Every GPU does the same
-  FLOPs per step, so the ideal roofline cannot rank them.</li>
+<li><strong>The matmuls cost the same in every config.</strong> Every GPU does the same
+  FLOPs per step; only the memory-bound term changes with the config, so the
+  ideal roofline barely separates them.</li>
 </ul>
 <h2 id="sec-compute_roofline-2">5.2 A Practical Roofline</h2>
 
@@ -1663,7 +1675,7 @@ in bf16, and KDA is its chunked kernel:</p>
 
 <ul>
 <li><strong>Different ops miss by different amounts.</strong> The dense GEMMs come within about
-  5% of their assumed 70%. DistMoE's experts take 1.24x the ideal time: their
+  5% of their assumed 70%. DistMoE's experts take 1.25x the ideal time: their
   plain GEMMs run at about 60%, but the two that fuse the combine (each token's
   top-k outputs weighted and summed back) run at about half that. MLA takes
   1.3-1.7x the ideal time: its softmax
@@ -1682,7 +1694,7 @@ per-shape measurements behind this table are in <a href="#sec-methodology-6">App
 <h3 id="sec-compute_roofline-2-2">5.2.2 Memory-bound Work</h3>
 
 <p>Here too we measure: we keep the estimated bytes from <a href="#sec-compute_roofline-1">Section 5.1</a> and
-charge each class the bandwidth its kernels reach in a real step (FSDP 512 + EP
+charge each class the bandwidth its kernels reach in a measured step (FSDP 512 + EP
 64 at 8K, CUDA graphs):</p>
 <div class="figure"><table class="dtable"><tr><th>Class</th><th>Estimated bytes per GPU per step</th><th>Ideal time at 8 TB/s</th><th>Measured time</th><th>Achieved bandwidth (estimated)</th></tr>
 <tr><td>FSDP buffer copies</td><td>5.4 TB</td><td>0.68 s</td><td>1.75 s</td><td>39%</td></tr>
@@ -1744,8 +1756,11 @@ fake-process-group steps at 8K:</p>
 </tr>
 </tbody>
 </table>
-<p>The model charges the GPU work, 0.8 s per step without PP and 0.5 s with it,
-on top of the forward and backward below.</p>
+<p>The FLOPs are about the same, but without PP the work comes as many more,
+smaller kernels (all 93 layers' parameters), which keep the GPU less busy.
+The model charges the GPU work, 0.8 s per step without PP and 0.5 s with it
+(PP 8 and 16 hold fewer layers per GPU; we take PP 4's time for them too), on
+top of the forward and backward below.</p>
 <div class="caveat"><div class="caveat-label">Caveat</div><p>Today FSDP 512's optimizer step takes 3.1 s, because DistMuon runs eagerly: for all 93 layers' parameters it launches about 700,000 small kernels, and the GPU waits on the CPU that launches them. A PP rank holds a quarter of the layers or fewer, so the CPU keeps up. The step cannot be captured in a CUDA graph yet (among other things, its learning rate is a Python number, baked into a capture); once it can, FSDP 512 gets those 2.3 s back. Either way, it does not change the ranking.</p></div>
 
 <h3 id="sec-compute_roofline-2-4">5.2.4 Step Time per Config, Sans Communication</h3>
@@ -1789,8 +1804,8 @@ microbatches. At 8K, CP 4 grows the memory-bound work from 5.4 to 11.7 s.</p>
 </table></div></div>
 
 <p><strong>PP's ZeRO-1 removes that cost.</strong> The stage's weights stay gathered for the
-whole step, so the weight work happens once: PP 8 at 8K needs 19.2 s against
-21.2 s for FSDP 512, and CP and TP cost far less. What they still cost is
+whole step, so the weight work happens once: with TP 2 at 8K, PP 8 needs
+18.9 s against 22.1 s for FSDP 512, and CP and TP cost far less. What they still cost is
 smaller shapes: KDA under CP and TP, and the experts at CP 4 or TP 4.</p>
 <p><strong>PP 16 (EP 32 per stage):</strong></p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><table class="dtable"><tr><th>Config</th><th>Ideal roofline</th><th>Practical roofline</th><th>Dense linears</th><th>Routed experts</th><th>Attention (MLA + KDA)</th><th>Memory-bound</th></tr>
@@ -1807,7 +1822,7 @@ smaller shapes: KDA under CP and TP, and the experts at CP 4 or TP 4.</p>
 <tr><td>PP 16, EP 32, CP 1, TP 4</td><td>16.1 s</td><td><b>21.1 s</b><span class="sub">-0.1 s vs CP 1, TP 1</span></td><td style="background: rgba(227, 73, 72, 0.07)">8.8 s<span class="sub">+0.3 s</span></td><td>5.7 s</td><td style="background: rgba(227, 73, 72, 0.07)">4.0 s<span class="sub">+0.3 s</span></td><td>2.6 s</td></tr>
 </table></div></div>
 
-<p><strong>Small shapes cost up to a few seconds.</strong> PP 16 with CP 4 or TP 4 runs its
+<p><strong>Small shapes cost up to a second and a half.</strong> PP 16 with CP 4 or TP 4 runs its
 experts at 41% of peak (0.5 s more than without a split), and at 8K TP 4 more
 than doubles KDA's time.</p>
 <h3 id="sec-compute_roofline-2-5">5.2.5 Checking Against a Measured Step</h3>
@@ -1894,8 +1909,9 @@ they use, and what compute they can hide behind:</p>
 </tr>
 </tbody>
 </table>
-<p>TP and CP get the same treatment: both are exposed in TorchTitan today. Ideally, we could write implementations that could make then hide behind,
-but the model charges them as they run today.</p>
+<p>TP and CP get the same treatment: both are exposed in TorchTitan today. Both
+could be overlapped (async TP, overlapped Ulysses), but the model charges them
+as TorchTitan runs them; <a href="#sec-ranking-5">Section 8.5</a> asks what overlapping them would change.</p>
 <h2 id="sec-communication-1">6.1 Overlap Is Not Free</h2>
 
 <p>But in reality, "hides behind" does not mean free. An NCCL collective is a
@@ -1908,7 +1924,7 @@ are (<a href="#sec-methodology-5">Appendix B.5</a>): each collective running bac
 while a GEMM, or a memory-bound kernel, runs on the main stream:</p>
 <div class="figure"><table class="dtable"><tr><th>1 GB collective</th><th>Bus bandwidth alone</th><th>NCCL SMs</th><th>GEMM slowdown</th><th>Memory-bound slowdown</th><th>Collective slowdown</th></tr>
 <tr><td>All-gather</td><td>635 GB/s</td><td>32</td><td>1.30x</td><td>1.29x</td><td>1.4-1.7x</td></tr>
-<tr><td>Reduce-scatter</td><td>639 GB/s</td><td>32</td><td>1.30x</td><td>1.23x</td><td>1.7-1.7x</td></tr>
+<tr><td>Reduce-scatter</td><td>639 GB/s</td><td>32</td><td>1.30x</td><td>1.23x</td><td>1.7x</td></tr>
 <tr><td>All-to-all</td><td>612 GB/s</td><td>32</td><td>1.30x</td><td>1.27x</td><td>1.8-2.2x</td></tr>
 </table></div>
 
@@ -1917,13 +1933,14 @@ while a GEMM, or a memory-bound kernel, runs on the main stream:</p>
   channels (21% of the GPU's 152 SMs), and both the GEMM and the memory-bound
   kernel run about 1.3x slower while a collective is active: close to the
   1 / (1 - 0.21) = 1.27 that losing those SMs alone predicts.</li>
-<li><strong>The collective slows down as well</strong>, 1.4-2.3x when it shares the GPU with
+<li><strong>The collective slows down as well</strong>, 1.4-2.2x when it shares the GPU with
   compute. A collective that looks hidden by its solo time may not be.</li>
 </ul>
 <p>So an overlapped collective costs two penalties. With <i>t</i><sub>comm</sub>
 the collective's time alone, <i>t</i><sub>compute</sub> the time alone of the
-compute it hides behind, and the measured slowdowns (compute 1.3x, collective
-1.6x):</p>
+compute it hides behind, and the measured slowdowns (compute 1.3x; collective
+1.6x, the middle of the all-gather's and reduce-scatter's, the collectives
+FSDP runs):</p>
 <div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>T</i><sub>overlap</sub></span><span class="f-eq">=</span><span class="f-rhs">min(1.6 &times; <i>t</i><sub>comm</sub>, 1.3 &times; <i>t</i><sub>compute</sub>)</span><span class="f-note">wall time the two run together, both slowed down</span></div><div class="f-row f-pen"><span class="f-lhs">Compute penalty</span><span class="f-eq">=</span><span class="f-rhs"><i>T</i><sub>overlap</sub> &minus; <i>T</i><sub>overlap</sub> / 1.3</span><span class="f-note">the extra time the overlapped compute took</span></div><div class="f-row f-pen"><span class="f-lhs">Collective penalty</span><span class="f-eq">=</span><span class="f-rhs">max(0, <i>t</i><sub>comm</sub> &minus; <i>T</i><sub>overlap</sub> / 1.6) &minus; max(0, <i>t</i><sub>comm</sub> &minus; <i>t</i><sub>compute</sub>)</span><span class="f-note">what is left of the collective after the compute ends, beyond what would be exposed anyway</span></div></div></div>
 
 <ul>
@@ -1946,13 +1963,16 @@ compute it hides behind, and the measured slowdowns (compute 1.3x, collective
 1.23 ms of its work: 0.37 ms of penalty. In the second, the compute finishes
 first, at 13 ms; the collective has done 8.13 ms of its work by then, and its
 last 1.88 ms run alone.</p>
+<div class="rule" id="insight-communication-1"><div class="rule-label">Insight</div><p>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not.</p></div>
+
 <h2 id="sec-communication-2">6.2 Crossing NVL Domains</h2>
 
 <p>Only two kinds of traffic leave a 64-GPU NVL domain: <strong>FSDP's</strong> all-gathers
 and reduce-scatters without PP, which span all 512 GPUs, and <strong>PP's</strong> hops
 between stages, which sit in different NVL domains. Both go over InfiniBand.
-Each GB200 GPU has two 400 Gb/s NICs, 100 GB/s per direction together, about
-6x slower than its NVLink; below, "a GPU's NIC" means both.</p>
+Each GPU of our cluster has two 400 Gb/s NICs, 100 GB/s per direction
+together, about 6x slower than NVLink collectives (about 640 GB/s); below, "a
+GPU's NIC" means both.</p>
 <p><strong>One rule covers both.</strong> FSDP gathers each weight from, and reduce-scatters
 its gradient over, the GPUs that shard it: its <strong>FSDP group</strong>. NCCL runs these
 collectives as a ring through every GPU of the FSDP group: over NVLink inside
@@ -2027,8 +2047,10 @@ takes 2.5 times longer. Together the two take 13.9 ms, about as long as the
 layer's forward (13.9 ms with its memory-bound work), so they barely hide, and
 they slow that compute down the whole time. This is what holds FSDP 512 back
 in <a href="#sec-ranking">Section 8</a>.</p>
+<div class="rule" id="insight-communication-2"><div class="rule-label">Insight</div><p>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.</p></div>
+
 <p>So the model times FSDP's collectives across NVL domains as:</p>
-<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>n</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs in the FSDP group</span><span class="f-note">512 / TP for dense weights, 8 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>k</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs of the FSDP group in each NVL domain</span><span class="f-note">so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>setup</sub></span><span class="f-eq">=</span><span class="f-rhs">(<i>n</i> &minus; 1) &times; 4 &micro;s</span><span class="f-note">setup cost: the ring's n &minus; 1 sequential steps, a few microseconds each</span></div><div class="f-row f-pen"><span class="f-lhs"><i>t</i><sub>comm</sub></span><span class="f-eq">=</span><span class="f-rhs">bytes &times; (<i>n</i> &minus; 1) / <i>n</i> / min(NVLink, <i>k</i> &times; 100 GB/s &times; 0.92) + <i>t</i><sub>setup</sub></span><span class="f-note">the transfer, plus the setup cost</span></div></div></div>
+<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>n</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs in the FSDP group</span><span class="f-note">512 / TP for dense weights, 8 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>k</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs of the FSDP group in each NVL domain</span><span class="f-note">so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>eff</i></span><span class="f-eq">=</span><span class="f-rhs">0.92 for <i>k</i> &gt; 1, 0.82 for <i>k</i> = 1</span><span class="f-note">the fraction of a NIC's line rate the ring reaches, as measured</span></div><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>setup</sub></span><span class="f-eq">=</span><span class="f-rhs">(<i>n</i> &minus; 1) &times; 4 &micro;s</span><span class="f-note">setup cost: the ring's n &minus; 1 sequential steps; we measured 2.2 &micro;s per step over NVLink and 6.5 &micro;s across InfiniBand, and a ring over 8 NVL domains is mostly NVLink steps</span></div><div class="f-row f-pen"><span class="f-lhs"><i>t</i><sub>comm</sub></span><span class="f-eq">=</span><span class="f-rhs">bytes &times; (<i>n</i> &minus; 1) / <i>n</i> / min(NVLink, <i>k</i> &times; 100 GB/s &times; <i>eff</i>) + <i>t</i><sub>setup</sub></span><span class="f-note">the transfer, plus the setup cost</span></div></div></div>
 
 <p>While they overlap compute, they slow it down like collectives inside an NVL
 domain (measured with NVL domains of 8: about 1.3x on the compute, 1.7x on the collective),
@@ -2068,7 +2090,8 @@ places: the <strong>warmup</strong>, while the first microbatches travel down th
 and the later stages wait for work; the <strong>cooldown</strong>, while the last ones
 drain and the early stages have nothing left; and the <strong>hops</strong> in between,
 when a stage has to wait for its input to arrive from another one. We build up
-the step time piece by piece, with <code>P</code> equal stages, <code>M</code> microbatches, <code>t</code> one
+the step time piece by piece, with <code>P</code> equal stages, <code>M</code> microbatches (not the
+GEMM rows <code>M</code> of <a href="#sec-compute_roofline">Section 5</a>), <code>t</code> one
 stage's forward and backward for one microbatch, and <code>h</code> one hop. (In the real
 pipeline both change from stage to stage: the stages are uneven, and a hop's
 bytes depend on the transport (<a href="#sec-step-2">Section 7.2</a>) and where it sits in the pipeline.
@@ -2113,7 +2136,7 @@ cost every microbatch pays into one paid once.</p>
 
 <p>Besides the hidden state, a stage needs the attention-residual blocks that
 earlier stages finished (<a href="#sec-setup">Section 1</a>). How they get there is the hop's
-<strong>transport</strong>. TorchTitan has one for each schedule:</p>
+<strong>transport</strong>. TorchTitan uses one for each schedule:</p>
 <ul>
 <li><strong>chain</strong> (plain 1F1B): every hop carries the hidden state and the whole
   block stack so far, so the hops grow along the pipeline: at PP 8 the hop
@@ -2145,9 +2168,11 @@ optimizer step (<a href="#sec-compute_roofline-2-3">Section 5.2.3</a>).</p>
 switches context). For PP, each config also names its schedule and its hop
 transport. The chart runs TorchTitan's transports, chain for plain 1F1B and
 cache for interleaving (<a href="#sec-step">Section 7</a>); whether direct would change anything is
-<a href="#sec-ranking-4">Section 8.4</a>'s question. It splits each step into parts (hover a row for the
-numbers; the buttons filter by family and schedule, and sort by the parts the
-postmortems below look at):</p>
+<a href="#sec-ranking-4">Section 8.4</a>'s question. For PP, each bar shows the rank that sets the pace,
+usually the last (it also runs the LM head), so its compute is a little above
+<a href="#sec-compute_roofline-2-4">Section 5.2.4</a>'s, which averages over the stages. The chart splits
+each step into parts (hover a row for the numbers; the buttons filter by
+family and schedule, and sort by the parts the sections below look at):</p>
 <ul>
 <li><strong>Compute</strong>, at the practical roofline (<a href="#sec-compute_roofline-2">Section 5.2</a>): GEMMs and
   attention; the memory-bound kernels that scale with tokens (norms, casts, the
@@ -2161,10 +2186,11 @@ postmortems below look at):</p>
   while it overlaps, cross-hatched for the collective's own slowdown when that
   makes it outlast the compute (<a href="#sec-communication">Section 6</a>). TP and CP are exposed in
   full: nothing overlaps them in TorchTitan today.</li>
-<li><strong>Pipeline</strong>, from the schedule simulation (<a href="#sec-step">Section 7</a>): the <strong>bubble</strong>, the
-  time the pipeline adds without hops (filling and draining, uneven chunks),
-  about <code>(P - 1) / v</code> periods; the <strong>hops</strong>, what they add on top (most of
-  their time with plain 1F1B, little with interleaving); and <strong>ZeRO-1</strong>, the
+<li><strong>Pipeline</strong>, from the schedule simulation (<a href="#sec-step">Section 7</a>): the <strong>bubble</strong>'s
+  warmup and cooldown (filling and draining, plus uneven chunks), about
+  <code>(P - 1) t / v</code>; the <strong>hops</strong>, the part of the bubble the hops add on top
+  (most of their time with plain 1F1B, little with interleaving); and
+  <strong>ZeRO-1</strong>, the
   stage's FSDP all-gather of its weights before the first forward and
   reduce-scatter of its gradients after the last backward. Under PP each rank
   keeps its stage's weights gathered and its gradients unsharded for the whole
@@ -2220,11 +2246,14 @@ deep interleaving. Why?</p>
 <p>When we raise the PP degree, we usually think of the stages getting smaller.
 But it also shrinks everything inside a stage: with 512 GPUs, PP 16 leaves 32
 GPUs per stage instead of 64, so the stage's SPMD mesh, and with it EP, halves
-(EP 32 instead of EP 64). That is <strong>the</strong> reason PP 16 is slower here:</p>
+(EP 32 instead of EP 64). That is the main reason PP 16 is slower here:</p>
 <ul>
 <li><strong>Smaller expert GEMMs.</strong> With EP 32 each GPU holds twice the experts (28
   instead of 14) but processes the same tokens, so each expert gets half the
-  rows, and the expert kernels run less efficiently. This is most of the gap for the Top 10 rankings.</li>
+  rows, and the expert kernels run less efficiently. Together with the LM
+  head, which weighs more on a 6-layer stage than on a 12-layer one, this
+  slows the slowest rank by about a second: most of the gap in the top
+  configs.</li>
 <li><strong>Twice the hops.</strong> A microbatch crosses twice as many stage boundaries, and
   with half as many data-parallel replicas each pipeline runs twice the
   microbatches.</li>
@@ -2232,6 +2261,8 @@ GPUs per stage instead of 64, so the stage's SPMD mesh, and with it EP, halves
   of one or two layers, and the imbalance stalls the schedule: at <code>v = 4</code> this,
   not the experts, is the bigger cost.</li>
 </ul>
+<div class="rule" id="insight-ranking-1"><div class="rule-label">Insight</div><p>Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs.</p></div>
+
 <p>At 32K, though, PP 16 ties the leaders. The reason is memory, the one thing
 PP 16 has going for it: each stage holds half the layers. At 32K every config
 needs a 4-way split, and the two splits are not equally cheap. CP 4 exposes
@@ -2242,8 +2273,8 @@ split makes up for PP 16's smaller expert GEMMs and bigger bubble. With TP 4,
 PP 16 loses to PP 8 as usual.</p>
 <h2 id="sec-ranking-3">8.3 Why Interleaved 1F1B Wins Over 1F1B</h2>
 
-<p>Interleaving wins in every PP family that fits it, and almost all of the gain
-is the bubble:</p>
+<p>Interleaving with <code>v = 2</code> beats plain 1F1B in every PP family that fits it,
+and almost all of the gain is the bubble:</p>
 <table>
 <thead>
 <tr>
@@ -2286,13 +2317,17 @@ is the bubble:</p>
 <li><strong>The cost is memory:</strong> the first rank holds more chunks in flight
   (<a href="#sec-sharding-6">Section 4.6</a>).</li>
 <li><strong>More is not always better.</strong> With PP 16, <code>v = 4</code> leaves chunks of one or
-  two layers, and the bubble grows back.</li>
+  two layers, and the bubble grows back: at 8K it is slower than plain 1F1B
+  in most splits.</li>
 </ul>
+<div class="rule" id="insight-ranking-2"><div class="rule-label">Insight</div><p>Interleaving shrinks the bubble by about <code>v</code> and its extra work in flight hides the hops, at the price of memory; but once chunks shrink to a layer or two, the imbalance between them brings the bubble back.</p></div>
+
 <h2 id="sec-ranking-4">8.4 Do Attention Residuals Hurt PP?</h2>
 
 <p><strong>The problem.</strong> Attention residuals give PP an unusual property: a stage needs
 the blocks of every stage before it, so with chain each hop carries a bigger
-stack than the last, and the latest stages, the slowest already, trade the
+stack than the last, and the latest stages, already the slowest (the last
+also runs the LM head), trade the
 most bytes, on the critical path (<a href="#sec-step-2">Section 7.2</a>). A natural fix is <strong>direct</strong>,
 which TorchTitan does not have: each rank sends every block it finishes
 straight to the later stages that use it, asynchronously, so a hop carries
@@ -2361,19 +2396,19 @@ percent of each other. Small changes to the model can flip their order:</p>
 <li><strong>What it assumes:</strong> NVLink bandwidth and overlap inside a 64-GPU NVL domain
   (measured up to 32 GPUs), TP and CP fully exposed, a hop moving as soon as
   both sides are ready, and the optimizer at its GPU time.</li>
-<li><strong>What it leaves out:</strong> DistMoE runs slower on a real cluster than in our
-  fake-process-group steps (about 1.65x the bare grouped GEMM instead of
-  1.24x, plus waits at its barriers), and FSDP's dense collectives across 512
-  GPUs measure slower than modelled. The first adds about the same to every
-  config; the second only makes FSDP 512 slower still.</li>
+<li><strong>What it leaves out:</strong> profiles of a real 512-GPU run show DistMoE
+  slower than in our fake-process-group steps (about 1.65x the bare grouped
+  GEMM instead of about 1.25x, plus waits at its barriers), and FSDP's dense
+  collectives across all 512 GPUs slower than modelled. The first adds about
+  the same to every config; the second only makes FSDP 512 slower still.</li>
 </ul>
 <p>So the practical way to use the ranking is to take a few of the top configs
 and run them on the cluster. What the model gives the practitioner is a clear
 picture of what to expect and why: absolute times will be off, and the order
 of near-ties may change, but the big picture should hold. PP beats FSDP 512 at
-8K, interleaving beats plain 1F1B, PP 8 beats PP 16 unless memory forces the
+8K, interleaving (at least <code>v = 2</code>) beats plain 1F1B, PP 8 beats PP 16 unless memory forces the
 split, and the transport hardly matters. If a run disagrees with that, it
-points to the roofline mode inaccuracy.</p>
+points to an inaccuracy in the model.</p>
 <hr class="section-sep">
 <h1 id="sec-open_problems">9. Open Problems</h1>
 
@@ -2396,24 +2431,21 @@ points to the roofline mode inaccuracy.</p>
 <hr class="section-sep">
 <h1 id="sec-insights">Appendix A: Insights</h1>
 
-<!-- Built automatically from every `> INSIGHT:` box in the post, in reading
-order, each linked back to where it appears. Longer discussions of an insight
-can go below the list. -->
-
-<ol class="insights"><li>Sharding what a GPU stores does not shard what it holds at the peak. FSDP stores 1/512 of everything, yet the layers in flight are unsharded: two layers' compute weights and gradients, hundreds of GB for a large MoE layer. EP does not change what each GPU stores; it shrinks what each GPU gathers, from every expert of a layer to its own. <a href="#insight-sharding-1">(Section 4)</a></li><li>When activations are what overflow, reach for CP or TP before pipeline parallelism. Both split the tokens of a sequence, and activations are the only part of GPU memory that grows with them, so they cut exactly the part that is too big. The sharding of weights, gradients and optimizer state stays as it was. <a href="#insight-sharding-2">(Section 4)</a></li><li>A ZeRO stage is really a choice of how much stays unsharded. PP shrinks that from the whole model to one stage, which turns ZeRO-1 from impossible (14 TB per GPU) into affordable, and with it, keeping weights gathered and gradients unsharded across microbatches instead of paying FSDP's communication on every one. <a href="#insight-sharding-3">(Section 4)</a></li><li>Once EP shrinks the routed experts on each GPU, and ZeRO-1 (common with PP) keeps the stage's weights and gradients unsharded all step, the dense weights become a large share of what each GPU holds, and only TP splits them. Under FSDP alone, only two layers are ever gathered, so TP gains little over CP for memory. Details in <a href="#sec-methodology-3">Appendix B.3</a>. <a href="#insight-sharding-4">(Section 4)</a></li><li>A roofline model is not one-size-fits-all. What you know about your framework and what you need the model for decide how to build it: a first-order model to find bottlenecks, or measured kernels at your exact shapes to choose between configs. <a href="#insight-compute_roofline-1">(Section 5)</a></li></ol>
+<ol class="insights"><li>Sharding what a GPU stores does not shard what it holds at the peak. FSDP stores 1/512 of everything, yet the layers in flight are unsharded: two layers' compute weights and gradients, hundreds of GB for a large MoE layer. EP does not change what each GPU stores; it shrinks what each GPU gathers, from every expert of a layer to its own. <a href="#insight-sharding-1">(Section 4)</a></li><li>For memory alone, when activations are what overflow, reach for CP or TP before pipeline parallelism. Both split the tokens of a sequence, and activations are the only part of GPU memory that grows with them, so they cut exactly the part that is too big. The sharding of weights, gradients and optimizer state stays as it was. For speed it is another matter: without PP, CP and TP are the slowest configs of all (<a href="#sec-ranking-1">Section 8.1</a>). <a href="#insight-sharding-2">(Section 4)</a></li><li>A ZeRO stage is really a choice of how much stays unsharded. PP shrinks that from the whole model to one stage, which turns ZeRO-1 from impossible (14 TB per GPU) into affordable, and with it, keeping weights gathered and gradients unsharded across microbatches instead of paying FSDP's communication on every one. <a href="#insight-sharding-3">(Section 4)</a></li><li>Once EP shrinks the routed experts on each GPU, and ZeRO-1 (common with PP) keeps the stage's weights and gradients unsharded all step, the dense weights become a large share of what each GPU holds, and only TP splits them. Under FSDP alone, only two layers are ever gathered, so TP gains little over CP for memory. Details in <a href="#sec-methodology-3">Appendix B.3</a>. <a href="#insight-sharding-4">(Section 4)</a></li><li>A roofline model is not one-size-fits-all. What you know about your framework and what you need the model for decide how to build it: a first-order model to find bottlenecks, or measured kernels at your exact shapes to choose between configs. <a href="#insight-compute_roofline-1">(Section 5)</a></li><li>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not. <a href="#insight-communication-1">(Section 6)</a></li><li>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC. <a href="#insight-communication-2">(Section 6)</a></li><li>Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs. <a href="#insight-ranking-1">(Section 8)</a></li><li>Interleaving shrinks the bubble by about <code>v</code> and its extra work in flight hides the hops, at the price of memory; but once chunks shrink to a layer or two, the imbalance between them brings the bubble back. <a href="#insight-ranking-2">(Section 8)</a></li></ol>
 <hr class="section-sep">
 <h1 id="sec-methodology">Appendix B: Methodology</h1>
 
 <ul>
 <li>Kernel benchmarks: a shared 4-GPU GB300 machine, CUDA-graph replays for GEMMs,
   minimum over repeats where other jobs interfered.</li>
-<li>DistMoE: EP 4 over NVLink, Kimi K3's 14 / 28 local experts, balanced routing,
-  25% scratch headroom; GEMM kernel time separated from helper kernels.</li>
+<li>DistMoE benchmark: EP 4 over NVLink, Kimi K3's 14 / 28 local experts,
+  balanced routing, 25% scratch headroom (a benchmark setting; the memory model
+  uses a capacity factor of 4); GEMM kernel time separated from helper kernels.</li>
 <li>Fake-process-group runs: one GPU stands in for rank 0 of 512; real kernels,
-  collectives move no data; DistMoE stand-in (SwiGLU, 1,024 experts).</li>
+  collectives move no data; DistMoE with the real 896 experts, SwiGLU standing
+  in for SiTU-GLU (same tensor sizes), balanced routing.</li>
 <li>Communication: nccl-tests on 4 GPUs; multi-host NVLink (16, 32 GPUs) and
   InfiniBand measured on a GB300 NVL72 cluster (below).</li>
-<li>Configs and memory: the memory page (kimi_k3_params.html).</li>
 </ul>
 <h2 id="sec-methodology-1">B.1 Measuring Stashed Activations</h2>
 
@@ -2450,8 +2482,8 @@ remat as well would do that work twice in every MoE layer:</p>
 <li>an extra dispatch and combine, the expert-parallel all-to-all (about 940 MB
   per GPU per transfer at 8K), and</li>
 <li>an extra expert forward: 10 FLOPs per parameter per token for the routed
-  experts instead of 8, about 25% more expert compute, on the half of the step
-  that is experts.</li>
+  experts instead of 8, about 25% more expert compute, on the quarter of the
+  step that is experts.</li>
 </ul>
 <p>Keeping the output trades 5.4 GB at 8K for avoiding both.</p>
 <p>DistMoE's stashed input is a separate 5.4 GB, not the input full remat already
@@ -2477,7 +2509,7 @@ so the dense part ends up the larger share of what it holds (62%, routed 38%;
 45% and 55% after TP 2 halves the dense part). That makes the dense part worth
 splitting. How much TP saves then depends on how many layers are held: under
 FSDP only two, so TP 2 saves just 3.8 GB; under PP, ZeRO-1 holds the whole
-12-layer stage all step, and TP 2 saves 23 GB.</p>
+12-layer stage all step, and TP 2 saves about 22 GB.</p>
 <h2 id="sec-methodology-4">B.4 Counting the Memory-bound Bytes</h2>
 
 <p>The memory-bound terms of <a href="#sec-compute_roofline">Section 5</a>, per GPU per step. With full
@@ -2652,7 +2684,7 @@ extra that keeps the pipeline busy. Swapping the two warmups in the simulation
 <tr>
 <th>Schedule</th>
 <th>Warmup forwards on stage <code>s</code></th>
-<th>Hops per extra microbatch</th>
+<th>Hops added to the step per extra microbatch</th>
 </tr>
 </thead>
 <tbody>
