@@ -3,7 +3,7 @@ title: "Roofline Analysis for Kimi K3"
 description: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s."
 summary: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-11-03T20:07:00-08:00
+lastmod: 2026-11-03T20:10:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
@@ -48,303 +48,347 @@ DeepSeek-V3 analysis did not need to explore:</p>
   compressed keys and values, whose cost grows quadratically. Every fourth layer
   is MLA, and so is the last one: 24 in all.</li>
 </ul>
-<div class="figure"><svg viewBox="0 0 768 380" width="100%" role="img" aria-label="Kimi K3: token embedding, 93 layers (69 KDA and 24 MLA) in 8 attention-residual blocks of 12, then final norm and LM head">
-<rect x="170" y="8" width="585" height="28" rx="4" fill="#898781" fill-opacity="0.35"/>
-<text x="462.5" y="26.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Token embedding</text>
-<text x="158" y="57.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 0  (layers 0-11)</text>
-<g><title>Layer 0: KDA attention, dense FFN</title><rect x="170" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">0*</text>
+<div class="figure"><svg viewBox="0 0 870 550" width="100%" role="img" aria-label="Kimi K3: token embedding, 93 layers (69 KDA and 24 MLA) in 8 attention-residual blocks of 12, each block's sum joining the stack, then a final mix, norm and LM head">
+<defs><marker id="ls-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a3aa7"/></marker></defs>
+<rect x="150" y="8" width="585" height="28" rx="4" fill="#898781" fill-opacity="0.35"/>
+<text x="442.5" y="26.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Token embedding</text>
+<path d="M737,22.0 L764,22.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="8" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="26.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 0</text>
+<rect x="145" y="48" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="65.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 0</text>
+<text x="135" y="80.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 0-11</text>
+<g><title>Layer 0: KDA attention, dense FFN</title><rect x="150" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">0*</text>
 </g>
-<g><title>Layer 1: KDA attention, MoE</title><rect x="219" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text>
+<g><title>Layer 1: KDA attention, MoE</title><rect x="199" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text>
 </g>
-<g><title>Layer 2: KDA attention, MoE</title><rect x="268" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2</text>
+<g><title>Layer 2: KDA attention, MoE</title><rect x="248" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2</text>
 </g>
-<g><title>Layer 3: MLA attention, MoE</title><rect x="317" y="39" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">3</text>
+<g><title>Layer 3: MLA attention, MoE</title><rect x="297" y="53" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">3</text>
 </g>
-<g><title>Layer 4: KDA attention, MoE</title><rect x="366" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text>
+<g><title>Layer 4: KDA attention, MoE</title><rect x="346" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text>
 </g>
-<g><title>Layer 5: KDA attention, MoE</title><rect x="415" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">5</text>
+<g><title>Layer 5: KDA attention, MoE</title><rect x="395" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">5</text>
 </g>
-<g><title>Layer 6: KDA attention, MoE</title><rect x="464" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">6</text>
+<g><title>Layer 6: KDA attention, MoE</title><rect x="444" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">6</text>
 </g>
-<g><title>Layer 7: MLA attention, MoE</title><rect x="513" y="39" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">7</text>
+<g><title>Layer 7: MLA attention, MoE</title><rect x="493" y="53" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">7</text>
 </g>
-<g><title>Layer 8: KDA attention, MoE</title><rect x="562" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text>
+<g><title>Layer 8: KDA attention, MoE</title><rect x="542" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text>
 </g>
-<g><title>Layer 9: KDA attention, MoE</title><rect x="611" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9</text>
+<g><title>Layer 9: KDA attention, MoE</title><rect x="591" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9</text>
 </g>
-<g><title>Layer 10: KDA attention, MoE</title><rect x="660" y="39" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10</text>
+<g><title>Layer 10: KDA attention, MoE</title><rect x="640" y="53" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10</text>
 </g>
-<g><title>Layer 11: MLA attention, MoE</title><rect x="709" y="39" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="57.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">11</text>
+<g><title>Layer 11: MLA attention, MoE</title><rect x="689" y="53" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="71.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">11</text>
 </g>
-<text x="158" y="88.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 1  (layers 12-23)</text>
-<g><title>Layer 12: KDA attention, MoE</title><rect x="170" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">12</text>
+<path d="M742,67.0 L764,67.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="53.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="71.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 1</text>
+<rect x="145" y="98" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="115.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 1</text>
+<text x="135" y="130.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 12-23</text>
+<g><title>Layer 12: KDA attention, MoE</title><rect x="150" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">12</text>
 </g>
-<g><title>Layer 13: KDA attention, MoE</title><rect x="219" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">13</text>
+<g><title>Layer 13: KDA attention, MoE</title><rect x="199" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">13</text>
 </g>
-<g><title>Layer 14: KDA attention, MoE</title><rect x="268" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">14</text>
+<g><title>Layer 14: KDA attention, MoE</title><rect x="248" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">14</text>
 </g>
-<g><title>Layer 15: MLA attention, MoE</title><rect x="317" y="70" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">15</text>
+<g><title>Layer 15: MLA attention, MoE</title><rect x="297" y="103" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">15</text>
 </g>
-<g><title>Layer 16: KDA attention, MoE</title><rect x="366" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text>
+<g><title>Layer 16: KDA attention, MoE</title><rect x="346" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text>
 </g>
-<g><title>Layer 17: KDA attention, MoE</title><rect x="415" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">17</text>
+<g><title>Layer 17: KDA attention, MoE</title><rect x="395" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">17</text>
 </g>
-<g><title>Layer 18: KDA attention, MoE</title><rect x="464" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">18</text>
+<g><title>Layer 18: KDA attention, MoE</title><rect x="444" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">18</text>
 </g>
-<g><title>Layer 19: MLA attention, MoE</title><rect x="513" y="70" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">19</text>
+<g><title>Layer 19: MLA attention, MoE</title><rect x="493" y="103" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">19</text>
 </g>
-<g><title>Layer 20: KDA attention, MoE</title><rect x="562" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">20</text>
+<g><title>Layer 20: KDA attention, MoE</title><rect x="542" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">20</text>
 </g>
-<g><title>Layer 21: KDA attention, MoE</title><rect x="611" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">21</text>
+<g><title>Layer 21: KDA attention, MoE</title><rect x="591" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">21</text>
 </g>
-<g><title>Layer 22: KDA attention, MoE</title><rect x="660" y="70" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">22</text>
+<g><title>Layer 22: KDA attention, MoE</title><rect x="640" y="103" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">22</text>
 </g>
-<g><title>Layer 23: MLA attention, MoE</title><rect x="709" y="70" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="88.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">23</text>
+<g><title>Layer 23: MLA attention, MoE</title><rect x="689" y="103" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="121.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">23</text>
 </g>
-<text x="158" y="119.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 2  (layers 24-35)</text>
-<g><title>Layer 24: KDA attention, MoE</title><rect x="170" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">24</text>
+<path d="M742,117.0 L764,117.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="103.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="121.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 2</text>
+<rect x="145" y="148" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="165.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 2</text>
+<text x="135" y="180.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 24-35</text>
+<g><title>Layer 24: KDA attention, MoE</title><rect x="150" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">24</text>
 </g>
-<g><title>Layer 25: KDA attention, MoE</title><rect x="219" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">25</text>
+<g><title>Layer 25: KDA attention, MoE</title><rect x="199" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">25</text>
 </g>
-<g><title>Layer 26: KDA attention, MoE</title><rect x="268" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">26</text>
+<g><title>Layer 26: KDA attention, MoE</title><rect x="248" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">26</text>
 </g>
-<g><title>Layer 27: MLA attention, MoE</title><rect x="317" y="101" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">27</text>
+<g><title>Layer 27: MLA attention, MoE</title><rect x="297" y="153" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">27</text>
 </g>
-<g><title>Layer 28: KDA attention, MoE</title><rect x="366" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">28</text>
+<g><title>Layer 28: KDA attention, MoE</title><rect x="346" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">28</text>
 </g>
-<g><title>Layer 29: KDA attention, MoE</title><rect x="415" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">29</text>
+<g><title>Layer 29: KDA attention, MoE</title><rect x="395" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">29</text>
 </g>
-<g><title>Layer 30: KDA attention, MoE</title><rect x="464" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">30</text>
+<g><title>Layer 30: KDA attention, MoE</title><rect x="444" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">30</text>
 </g>
-<g><title>Layer 31: MLA attention, MoE</title><rect x="513" y="101" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">31</text>
+<g><title>Layer 31: MLA attention, MoE</title><rect x="493" y="153" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">31</text>
 </g>
-<g><title>Layer 32: KDA attention, MoE</title><rect x="562" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">32</text>
+<g><title>Layer 32: KDA attention, MoE</title><rect x="542" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">32</text>
 </g>
-<g><title>Layer 33: KDA attention, MoE</title><rect x="611" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">33</text>
+<g><title>Layer 33: KDA attention, MoE</title><rect x="591" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">33</text>
 </g>
-<g><title>Layer 34: KDA attention, MoE</title><rect x="660" y="101" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">34</text>
+<g><title>Layer 34: KDA attention, MoE</title><rect x="640" y="153" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">34</text>
 </g>
-<g><title>Layer 35: MLA attention, MoE</title><rect x="709" y="101" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="119.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">35</text>
+<g><title>Layer 35: MLA attention, MoE</title><rect x="689" y="153" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="171.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">35</text>
 </g>
-<text x="158" y="150.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 3  (layers 36-47)</text>
-<g><title>Layer 36: KDA attention, MoE</title><rect x="170" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">36</text>
+<path d="M742,167.0 L764,167.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="153.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="171.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 3</text>
+<rect x="145" y="198" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="215.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 3</text>
+<text x="135" y="230.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 36-47</text>
+<g><title>Layer 36: KDA attention, MoE</title><rect x="150" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">36</text>
 </g>
-<g><title>Layer 37: KDA attention, MoE</title><rect x="219" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">37</text>
+<g><title>Layer 37: KDA attention, MoE</title><rect x="199" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">37</text>
 </g>
-<g><title>Layer 38: KDA attention, MoE</title><rect x="268" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">38</text>
+<g><title>Layer 38: KDA attention, MoE</title><rect x="248" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">38</text>
 </g>
-<g><title>Layer 39: MLA attention, MoE</title><rect x="317" y="132" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">39</text>
+<g><title>Layer 39: MLA attention, MoE</title><rect x="297" y="203" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">39</text>
 </g>
-<g><title>Layer 40: KDA attention, MoE</title><rect x="366" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40</text>
+<g><title>Layer 40: KDA attention, MoE</title><rect x="346" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40</text>
 </g>
-<g><title>Layer 41: KDA attention, MoE</title><rect x="415" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">41</text>
+<g><title>Layer 41: KDA attention, MoE</title><rect x="395" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">41</text>
 </g>
-<g><title>Layer 42: KDA attention, MoE</title><rect x="464" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">42</text>
+<g><title>Layer 42: KDA attention, MoE</title><rect x="444" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">42</text>
 </g>
-<g><title>Layer 43: MLA attention, MoE</title><rect x="513" y="132" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">43</text>
+<g><title>Layer 43: MLA attention, MoE</title><rect x="493" y="203" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">43</text>
 </g>
-<g><title>Layer 44: KDA attention, MoE</title><rect x="562" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">44</text>
+<g><title>Layer 44: KDA attention, MoE</title><rect x="542" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">44</text>
 </g>
-<g><title>Layer 45: KDA attention, MoE</title><rect x="611" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">45</text>
+<g><title>Layer 45: KDA attention, MoE</title><rect x="591" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">45</text>
 </g>
-<g><title>Layer 46: KDA attention, MoE</title><rect x="660" y="132" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">46</text>
+<g><title>Layer 46: KDA attention, MoE</title><rect x="640" y="203" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">46</text>
 </g>
-<g><title>Layer 47: MLA attention, MoE</title><rect x="709" y="132" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="150.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47</text>
+<g><title>Layer 47: MLA attention, MoE</title><rect x="689" y="203" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="221.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47</text>
 </g>
-<text x="158" y="181.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 4  (layers 48-59)</text>
-<g><title>Layer 48: KDA attention, MoE</title><rect x="170" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48</text>
+<path d="M742,217.0 L764,217.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="203.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="221.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 4</text>
+<rect x="145" y="248" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="265.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 4</text>
+<text x="135" y="280.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 48-59</text>
+<g><title>Layer 48: KDA attention, MoE</title><rect x="150" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48</text>
 </g>
-<g><title>Layer 49: KDA attention, MoE</title><rect x="219" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49</text>
+<g><title>Layer 49: KDA attention, MoE</title><rect x="199" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49</text>
 </g>
-<g><title>Layer 50: KDA attention, MoE</title><rect x="268" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">50</text>
+<g><title>Layer 50: KDA attention, MoE</title><rect x="248" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">50</text>
 </g>
-<g><title>Layer 51: MLA attention, MoE</title><rect x="317" y="163" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">51</text>
+<g><title>Layer 51: MLA attention, MoE</title><rect x="297" y="253" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">51</text>
 </g>
-<g><title>Layer 52: KDA attention, MoE</title><rect x="366" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52</text>
+<g><title>Layer 52: KDA attention, MoE</title><rect x="346" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52</text>
 </g>
-<g><title>Layer 53: KDA attention, MoE</title><rect x="415" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">53</text>
+<g><title>Layer 53: KDA attention, MoE</title><rect x="395" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">53</text>
 </g>
-<g><title>Layer 54: KDA attention, MoE</title><rect x="464" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">54</text>
+<g><title>Layer 54: KDA attention, MoE</title><rect x="444" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">54</text>
 </g>
-<g><title>Layer 55: MLA attention, MoE</title><rect x="513" y="163" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">55</text>
+<g><title>Layer 55: MLA attention, MoE</title><rect x="493" y="253" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">55</text>
 </g>
-<g><title>Layer 56: KDA attention, MoE</title><rect x="562" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">56</text>
+<g><title>Layer 56: KDA attention, MoE</title><rect x="542" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">56</text>
 </g>
-<g><title>Layer 57: KDA attention, MoE</title><rect x="611" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">57</text>
+<g><title>Layer 57: KDA attention, MoE</title><rect x="591" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">57</text>
 </g>
-<g><title>Layer 58: KDA attention, MoE</title><rect x="660" y="163" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">58</text>
+<g><title>Layer 58: KDA attention, MoE</title><rect x="640" y="253" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">58</text>
 </g>
-<g><title>Layer 59: MLA attention, MoE</title><rect x="709" y="163" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="181.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">59</text>
+<g><title>Layer 59: MLA attention, MoE</title><rect x="689" y="253" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="271.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">59</text>
 </g>
-<text x="158" y="212.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 5  (layers 60-71)</text>
-<g><title>Layer 60: KDA attention, MoE</title><rect x="170" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">60</text>
+<path d="M742,267.0 L764,267.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="253.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="271.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 5</text>
+<rect x="145" y="298" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="315.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 5</text>
+<text x="135" y="330.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 60-71</text>
+<g><title>Layer 60: KDA attention, MoE</title><rect x="150" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">60</text>
 </g>
-<g><title>Layer 61: KDA attention, MoE</title><rect x="219" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">61</text>
+<g><title>Layer 61: KDA attention, MoE</title><rect x="199" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">61</text>
 </g>
-<g><title>Layer 62: KDA attention, MoE</title><rect x="268" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">62</text>
+<g><title>Layer 62: KDA attention, MoE</title><rect x="248" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">62</text>
 </g>
-<g><title>Layer 63: MLA attention, MoE</title><rect x="317" y="194" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">63</text>
+<g><title>Layer 63: MLA attention, MoE</title><rect x="297" y="303" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">63</text>
 </g>
-<g><title>Layer 64: KDA attention, MoE</title><rect x="366" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64</text>
+<g><title>Layer 64: KDA attention, MoE</title><rect x="346" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64</text>
 </g>
-<g><title>Layer 65: KDA attention, MoE</title><rect x="415" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">65</text>
+<g><title>Layer 65: KDA attention, MoE</title><rect x="395" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">65</text>
 </g>
-<g><title>Layer 66: KDA attention, MoE</title><rect x="464" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">66</text>
+<g><title>Layer 66: KDA attention, MoE</title><rect x="444" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">66</text>
 </g>
-<g><title>Layer 67: MLA attention, MoE</title><rect x="513" y="194" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">67</text>
+<g><title>Layer 67: MLA attention, MoE</title><rect x="493" y="303" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">67</text>
 </g>
-<g><title>Layer 68: KDA attention, MoE</title><rect x="562" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">68</text>
+<g><title>Layer 68: KDA attention, MoE</title><rect x="542" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">68</text>
 </g>
-<g><title>Layer 69: KDA attention, MoE</title><rect x="611" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">69</text>
+<g><title>Layer 69: KDA attention, MoE</title><rect x="591" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">69</text>
 </g>
-<g><title>Layer 70: KDA attention, MoE</title><rect x="660" y="194" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">70</text>
+<g><title>Layer 70: KDA attention, MoE</title><rect x="640" y="303" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">70</text>
 </g>
-<g><title>Layer 71: MLA attention, MoE</title><rect x="709" y="194" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="212.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">71</text>
+<g><title>Layer 71: MLA attention, MoE</title><rect x="689" y="303" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="321.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">71</text>
 </g>
-<text x="158" y="243.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 6  (layers 72-83)</text>
-<g><title>Layer 72: KDA attention, MoE</title><rect x="170" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">72</text>
+<path d="M742,317.0 L764,317.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="303.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="321.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 6</text>
+<rect x="145" y="348" width="595" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="365.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 6</text>
+<text x="135" y="380.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 72-83</text>
+<g><title>Layer 72: KDA attention, MoE</title><rect x="150" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">72</text>
 </g>
-<g><title>Layer 73: KDA attention, MoE</title><rect x="219" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">73</text>
+<g><title>Layer 73: KDA attention, MoE</title><rect x="199" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">73</text>
 </g>
-<g><title>Layer 74: KDA attention, MoE</title><rect x="268" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">74</text>
+<g><title>Layer 74: KDA attention, MoE</title><rect x="248" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">74</text>
 </g>
-<g><title>Layer 75: MLA attention, MoE</title><rect x="317" y="225" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">75</text>
+<g><title>Layer 75: MLA attention, MoE</title><rect x="297" y="353" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">75</text>
 </g>
-<g><title>Layer 76: KDA attention, MoE</title><rect x="366" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">76</text>
+<g><title>Layer 76: KDA attention, MoE</title><rect x="346" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">76</text>
 </g>
-<g><title>Layer 77: KDA attention, MoE</title><rect x="415" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">77</text>
+<g><title>Layer 77: KDA attention, MoE</title><rect x="395" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">77</text>
 </g>
-<g><title>Layer 78: KDA attention, MoE</title><rect x="464" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">78</text>
+<g><title>Layer 78: KDA attention, MoE</title><rect x="444" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">78</text>
 </g>
-<g><title>Layer 79: MLA attention, MoE</title><rect x="513" y="225" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">79</text>
+<g><title>Layer 79: MLA attention, MoE</title><rect x="493" y="353" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">79</text>
 </g>
-<g><title>Layer 80: KDA attention, MoE</title><rect x="562" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="585.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">80</text>
+<g><title>Layer 80: KDA attention, MoE</title><rect x="542" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="565.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">80</text>
 </g>
-<g><title>Layer 81: KDA attention, MoE</title><rect x="611" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="634.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">81</text>
+<g><title>Layer 81: KDA attention, MoE</title><rect x="591" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="614.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">81</text>
 </g>
-<g><title>Layer 82: KDA attention, MoE</title><rect x="660" y="225" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="683.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">82</text>
+<g><title>Layer 82: KDA attention, MoE</title><rect x="640" y="353" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="663.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">82</text>
 </g>
-<g><title>Layer 83: MLA attention, MoE</title><rect x="709" y="225" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="732.0" y="243.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">83</text>
+<g><title>Layer 83: MLA attention, MoE</title><rect x="689" y="353" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="712.0" y="371.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">83</text>
 </g>
-<text x="158" y="274.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 7  (layers 84-92)</text>
-<g><title>Layer 84: KDA attention, MoE</title><rect x="170" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="193.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">84</text>
+<path d="M742,367.0 L764,367.0" stroke="#4a3aa7" stroke-width="1.3" marker-end="url(#ls-arr)"/>
+<rect x="766" y="353.0" width="96" height="28" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="814.0" y="371.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack entry 7</text>
+<rect x="145" y="398" width="448" height="38" rx="7" fill="#4a3aa7" fill-opacity="0.05" stroke="#4a3aa7" stroke-width="1.3"/>
+<text x="135" y="415.0" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">AttnRes block 7</text>
+<text x="135" y="430.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">layers 84-92</text>
+<g><title>Layer 84: KDA attention, MoE</title><rect x="150" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="173.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">84</text>
 </g>
-<g><title>Layer 85: KDA attention, MoE</title><rect x="219" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="242.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">85</text>
+<g><title>Layer 85: KDA attention, MoE</title><rect x="199" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="222.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">85</text>
 </g>
-<g><title>Layer 86: KDA attention, MoE</title><rect x="268" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="291.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">86</text>
+<g><title>Layer 86: KDA attention, MoE</title><rect x="248" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="271.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">86</text>
 </g>
-<g><title>Layer 87: MLA attention, MoE</title><rect x="317" y="256" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="340.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">87</text>
+<g><title>Layer 87: MLA attention, MoE</title><rect x="297" y="403" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="320.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">87</text>
 </g>
-<g><title>Layer 88: KDA attention, MoE</title><rect x="366" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="389.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">88</text>
+<g><title>Layer 88: KDA attention, MoE</title><rect x="346" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="369.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">88</text>
 </g>
-<g><title>Layer 89: KDA attention, MoE</title><rect x="415" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="438.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">89</text>
+<g><title>Layer 89: KDA attention, MoE</title><rect x="395" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="418.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">89</text>
 </g>
-<g><title>Layer 90: KDA attention, MoE</title><rect x="464" y="256" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="487.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">90</text>
+<g><title>Layer 90: KDA attention, MoE</title><rect x="444" y="403" width="46" height="28" rx="4" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="467.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">90</text>
 </g>
-<g><title>Layer 91: MLA attention, MoE</title><rect x="513" y="256" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="536.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">91</text>
+<g><title>Layer 91: MLA attention, MoE</title><rect x="493" y="403" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="516.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">91</text>
 </g>
-<g><title>Layer 92: MLA attention, MoE</title><rect x="562" y="256" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
-<text x="585.0" y="274.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">92</text>
+<g><title>Layer 92: MLA attention, MoE</title><rect x="542" y="403" width="46" height="28" rx="4" fill="#eb6834" fill-opacity="0.9"/>
+<text x="565.0" y="421.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">92</text>
 </g>
-<rect x="170" y="287" width="585" height="28" rx="4" fill="#898781" fill-opacity="0.35"/>
-<text x="462.5" y="305.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Final norm + LM head (unembedding)</text>
-<rect x="170" y="336" width="12" height="12" rx="2" fill="#2a78d6" fill-opacity="0.8"/>
-<text x="188" y="346" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">KDA (linear attention), 69 layers</text>
-<rect x="420" y="336" width="12" height="12" rx="2" fill="#eb6834" fill-opacity="0.9"/>
-<text x="438" y="346" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">MLA (full attention), 24 layers</text>
-<text x="170" y="366" font-size="12" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">* layer 0 has a dense FFN instead of MoE</text>
+<text x="814.0" y="421.0" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(the partial)</text>
+<rect x="150" y="448" width="585" height="28" rx="4" fill="#898781" fill-opacity="0.35"/>
+<text x="442.5" y="466.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Mix of all stack entries and the partial, final norm, LM head</text>
+<rect x="150" y="506" width="12" height="12" rx="2" fill="#2a78d6" fill-opacity="0.8"/>
+<text x="168" y="516" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">KDA (linear attention), 69 layers</text>
+<rect x="400" y="506" width="12" height="12" rx="2" fill="#eb6834" fill-opacity="0.9"/>
+<text x="418" y="516" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">MLA (full attention), 24 layers</text>
+<rect x="640" y="506" width="12" height="12" rx="2" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.2"/>
+<text x="658" y="516" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">attention-residual block / stack</text>
+<text x="150" y="536" font-size="12" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">* layer 0 has a dense FFN instead of MoE</text>
 </svg></div>
 
 <p>Every layer except the first is a mixture-of-experts (MoE) layer: 896 routed
@@ -353,41 +397,57 @@ uses.</p>
 <p><strong>Attention residuals</strong> are new in Kimi K3. Instead of taking only the previous
 layer's output, each layer's input is a learned, softmax-weighted mix of many
 earlier layers' outputs. Keeping every layer's output around would be
-expensive, so the layers are grouped into blocks of 12 (the rows above).
-Inside a block, outputs add up into a running sum; when the block ends, that
-sum becomes a single entry on a stack. Each layer's input mixes the stack
-entries (the embedding and every finished block) with the current block's
-running sum. With 93 layers that is at most 9 sources instead of 93, which
+expensive, so the layers are grouped into blocks of 12 (the outlined rows
+above). Inside a block, outputs add up into a running sum, the partial; when
+the block ends, the partial becomes a single entry on a stack. Each layer's
+input mixes the stack entries (the embedding and every finished block) with
+the current partial, and one last mix over all of them feeds the LM head.
+With 93 layers that is at most 9 sources instead of 93, which
 keeps memory down and, as we will see later, keeps the data passed between
 pipeline stages manageable.</p>
-<div class="figure"><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attention residuals for a layer in block 2">
-<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#898781"/></marker></defs>
-<text x="20" y="30" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Sources (for a layer in block 2)</text>
-<rect x="20" y="46" width="210" height="36" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
-<text x="32" y="68.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Embedding output</text>
-<rect x="20" y="92" width="210" height="36" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
-<text x="32" y="114.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 0: sum of layers 0-11</text>
-<rect x="20" y="138" width="210" height="36" rx="6" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
-<text x="32" y="160.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 1: sum of layers 12-23</text>
-<rect x="20" y="206" width="210" height="36" rx="6" fill="#1baf7a" fill-opacity="0.12" stroke="#1baf7a" stroke-width="1.5" stroke-dasharray="5 3"/>
-<text x="32" y="228.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Partial: sum of block 2 so far</text>
-<text x="24" y="193" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">the stack: one entry per finished block</text>
-<rect x="290" y="96" width="214" height="74" rx="8" fill="#fcfcfb" stroke="#52514e" stroke-width="1.5"/>
-<text x="397.0" y="122" font-size="13" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Softmax mix over sources</text>
-<text x="397.0" y="142" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">per token, learned query</text>
-<text x="397.0" y="159" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(one per sublayer)</text>
-<path d="M230,64.0 C270,64.0 250,133.0 290,133.0" fill="none" stroke="#898781" stroke-width="1.3" marker-end="url(#arr)"/>
-<path d="M230,110.0 C270,110.0 250,133.0 290,133.0" fill="none" stroke="#898781" stroke-width="1.3" marker-end="url(#arr)"/>
-<path d="M230,156.0 C270,156.0 250,133.0 290,133.0" fill="none" stroke="#898781" stroke-width="1.3" marker-end="url(#arr)"/>
-<path d="M230,224.0 C270,224.0 250,133.0 290,133.0" fill="none" stroke="#898781" stroke-width="1.3" marker-end="url(#arr)"/>
-<rect x="540" y="96" width="190" height="74" rx="8" fill="#fcfcfb" stroke="#52514e" stroke-width="1.5"/>
-<text x="635.0" y="126" font-size="13" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Norm, then attention</text>
-<text x="635.0" y="146" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(or the FFN / MoE)</text>
-<path d="M504,133.0 L540,133.0" stroke="#898781" stroke-width="1.3" marker-end="url(#arr)"/>
-<path d="M635.0,170 L635.0,264.0 L125.0,264.0 L125.0,244.0" fill="none" stroke="#1baf7a" stroke-width="1.5" marker-end="url(#arr)"/>
-<text x="627.0" y="256.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">output is added to the partial</text>
-<text x="20" y="298" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Each layer does this twice: once before its attention and once before its FFN / MoE, each with</text>
-<text x="20" y="316" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">its own learned query. Both outputs are added to the partial, which the next layer then mixes in.</text>
+<div class="figure"><svg viewBox="0 0 900 420" width="100%" role="img" aria-label="Attention residuals: a sublayer in block 2 mixes the embedding, the sums of blocks 0 and 1 and the partial sum of block 2, weighted by a softmax over learned scores; its output is added to the partial, which joins the stack when the block ends">
+<defs><marker id="ar-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#898781"/></marker><marker id="ar-arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1baf7a"/></marker><marker id="ar-arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a3aa7"/></marker></defs>
+<text x="20" y="24" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Sources</text>
+<text x="20" y="40" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">for a sublayer in block 2</text>
+<rect x="20" y="52" width="200" height="34" rx="7" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
+<text x="30" y="73.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Embedding</text>
+<rect x="20" y="94" width="200" height="34" rx="7" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
+<text x="30" y="115.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 0: sum of layers 0-11</text>
+<rect x="20" y="136" width="200" height="34" rx="7" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
+<text x="30" y="157.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 1: sum of layers 12-23</text>
+<rect x="20" y="192" width="200" height="34" rx="7" fill="#1baf7a" fill-opacity="0.12" stroke="#1baf7a" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="30" y="213.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Partial: block 2 so far</text>
+<rect x="14" y="46" width="212" height="130" rx="9" fill="none" stroke="#4a3aa7" stroke-width="1" stroke-dasharray="2 3"/>
+<text x="230" y="58" font-size="11" fill="#4a3aa7" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">stack</text>
+<rect x="300" y="46" width="250" height="172" rx="7" fill="#fcfcfb" fill-opacity="1.0" stroke="#52514e" stroke-width="1.5"/>
+<text x="425.0" y="70" font-size="13" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Mix the sources</text>
+<text x="425.0" y="92" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">score each source:</text>
+<text x="425.0" y="106" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">s_i = w · RMSNorm(source_i)</text>
+<text x="425.0" y="120" font-size="12" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(w: learned, one per sublayer)</text>
+<text x="425.0" y="148" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">weights: softmax of s over sources</text>
+<text x="425.0" y="162" font-size="12" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(per token)</text>
+<text x="425.0" y="190" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">input = Σ weight_i × source_i</text>
+<path d="M220,69.0 C260,69.0 260,132.0 300,132.0" fill="none" stroke="#898781" stroke-width="1.4" marker-end="url(#ar-arr)"/>
+<path d="M220,111.0 C260,111.0 260,132.0 300,132.0" fill="none" stroke="#898781" stroke-width="1.4" marker-end="url(#ar-arr)"/>
+<path d="M220,153.0 C260,153.0 260,132.0 300,132.0" fill="none" stroke="#898781" stroke-width="1.4" marker-end="url(#ar-arr)"/>
+<path d="M220,209.0 C260,209.0 260,132.0 300,132.0" fill="none" stroke="#898781" stroke-width="1.4" marker-end="url(#ar-arr)"/>
+<rect x="610" y="76" width="260" height="90" rx="7" fill="#fcfcfb" fill-opacity="1.0" stroke="#52514e" stroke-width="1.5"/>
+<text x="740.0" y="116" font-size="13" fill="#0b0b0b" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Norm, then attention</text>
+<text x="740.0" y="136" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">(or the FFN / MoE)</text>
+<path d="M550,132.0 L610,132.0" fill="none" stroke="#898781" stroke-width="1.4" marker-end="url(#ar-arr)"/>
+<path d="M740.0,166 L740.0,252.0 L120.0,252.0 L120.0,228.0" fill="none" stroke="#1baf7a" stroke-width="1.5" marker-end="url(#ar-arr-g)"/>
+<text x="730.0" y="244.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">output is added to the partial (the residual stream)</text>
+<line x1="20" y1="278.0" x2="880" y2="278.0" stroke="#e1e0d9"/>
+<text x="20" y="298.0" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">At each block boundary (every 12 layers)</text>
+<rect x="20" y="318.0" width="150" height="32" rx="7" fill="#1baf7a" fill-opacity="0.12" stroke="#1baf7a" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="95.0" y="338.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Partial: all of block 2</text>
+<path d="M170,334.0 L230,334.0" fill="none" stroke="#4a3aa7" stroke-width="1.4" marker-end="url(#ar-arr-s)"/>
+<rect x="234" y="318.0" width="180" height="32" rx="7" fill="#4a3aa7" fill-opacity="0.12" stroke="#4a3aa7" stroke-width="1.5"/>
+<text x="324" y="338.0" font-size="11" fill="#0b0b0b" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">becomes stack entry 3</text>
+<text x="434" y="332.0" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Block 3&#x27;s first sublayer mixes 4 stack entries and no partial;</text>
+<text x="434" y="348.0" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">its output starts a new partial.</text>
+<text x="20" y="390" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Every layer does this twice, before its attention and before its FFN / MoE, each with its own w.</text>
+<text x="20" y="408" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">With 93 layers a sublayer mixes at most 9 sources: the embedding, 7 finished blocks and the partial.</text>
 </svg></div>
 
 <h2 id="sec-setup-1">1.1 Almost All of It Is Experts</h2>
