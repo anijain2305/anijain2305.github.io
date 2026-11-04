@@ -3,7 +3,7 @@ title: "Roofline Analysis for Kimi K3"
 description: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s."
 summary: "Extending Edward Yang's DeepSeek-V3 sharding exercise to Kimi K3: memory, parallelism, compute, and communication for training a 2.78T-parameter model on 512 GB200s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-11-03T16:12:00-08:00
+lastmod: 2026-11-03T20:07:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
@@ -35,16 +35,6 @@ DeepSeek-V3 analysis did not need to explore:</p>
   more precise memory and latency models, and memory and compute checked
   against fake-process-group runs in PyTorch.</li>
 </ul>
-<p><strong>The answer, in short.</strong> At 8K context, interleaved PP 8 with CP 2 or TP 2
-leads, at about 22 s per step. At 32K, memory forces every config into a 4-way
-split, and three configs tie within about a second: PP 8 interleaved with
-TP 4, PP 16 interleaved with CP 4, and FSDP 512 with TP 4. FSDP 512 without
-PP falls far behind at 8K: each expert shard's weights are gathered across NVL
-domains through one NIC per domain, and hiding that traffic slows the compute
-it overlaps. The rest of the post builds up to this, one piece at a time:
-memory (<a href="#sec-memory">Section 3</a>, <a href="#sec-sharding">Section 4</a>), compute (<a href="#sec-compute_roofline">Section 5</a>),
-communication (<a href="#sec-communication">Section 6</a>), pipelines (<a href="#sec-step">Section 7</a>) and the ranking
-(<a href="#sec-ranking">Section 8</a>).</p>
 <hr class="section-sep">
 <nav class="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Kimi K3 at a Glance</a></li><li><a href="#sec-cluster">2. The Cluster and the Training Run</a></li><li><a href="#sec-memory">3. The Memory Problem</a></li><li><a href="#sec-sharding">4. Using Parallelism to Fit the Model</a></li><li><a href="#sec-compute_roofline">5. The Compute Roofline</a></li><li><a href="#sec-communication">6. Communication</a></li><li><a href="#sec-step">7. Pipelines: Hops and Schedules</a></li><li><a href="#sec-ranking">8. Ranking</a></li><li><a href="#sec-open_problems">9. Open Problems</a></li><li><a href="#sec-insights">Appendix A: Insights</a></li><li><a href="#sec-methodology">Appendix B: Methodology</a></li></ol></nav>
 <hr class="section-sep">
