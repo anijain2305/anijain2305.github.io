@@ -10,11 +10,6 @@ layout: interactive
 params:
   article_css: ["article.css", "shell.css"]
   article_js: ["article.js"]
-  errata:
-    - date: 2026-12-01
-      text: "Retitled (formerly \"Roofline Analysis for Kimi K3\") and rewritten around a performance model and a four-step playbook, for 512 GB300s (288 GB per GPU; the first version assumed GB200s), with a refined latency model. The rankings changed: at 8K, interleaved PP 8 now leads without a CP or TP split; at 32K, FSDP 512 without a split wins outright instead of a three-way tie. PP 16 now loses to PP 8 because of stage imbalance and extra hops, not smaller expert GEMMs. Added checks against real runs."
-    - date: 2026-11-03
-      text: "Corrected Section 8.3: interleaving with v = 2 beats plain 1F1B in every PP family, but v = 4 is slower than plain 1F1B with PP 16 at 8K. Fixed the cross-domain FSDP formula in Section 6.2 (a one-NIC ring reaches 0.82 of line rate, not 0.92) and several numbers that disagreed between sections."
 ---
 <div class="viz-root"><div class="wrap"><div class="blog">
 <div class="ctx-toggle">Charts at <button data-ctx="8K" class="on">8K</button><button data-ctx="32K">32K</button></div>
