@@ -1,5 +1,6 @@
 body { margin: 0; background: #f9f9f7; color: #0b0b0b;
-       font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+       font: 16px/1.6 "IBM Plex Sans", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+       font-feature-settings: "kern", "ss01"; }
 a { color: #2a78d6; }
 .site-header { border-bottom: 1px solid #e1e0d9; }
 .site-nav, .site-footer, .post, .post-head { max-width: 1008px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; }

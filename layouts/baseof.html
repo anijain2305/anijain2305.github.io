@@ -8,6 +8,9 @@
 <meta name="author" content="{{ site.Params.author }}">
 <link rel="canonical" href="{{ .Permalink }}">
 {{ with site.Home.OutputFormats.Get "rss" }}<link rel="alternate" type="application/rss+xml" href="{{ .RelPermalink }}" title="{{ site.Title }}">{{ end }}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap">
 <link rel="stylesheet" href="{{ "css/site.css" | relURL }}">
 {{ range .Params.article_css }}{{ with $.Resources.Get . }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ else }}{{ errorf "%s: missing article_css %q" $.File.Path . }}{{ end }}{{ end }}
 </head>
