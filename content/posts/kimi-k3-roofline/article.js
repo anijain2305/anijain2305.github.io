@@ -61,6 +61,30 @@ for (const box of document.querySelectorAll(".zstep")) {
   });
   show(0, 512);
 }
+// PP rank explorers: one panel per PP degree (and schedule, when the figure has one)
+for (const box of document.querySelectorAll(".pr-explorer")) {
+  const sel = {};
+  for (const b of box.querySelectorAll(".pr-btn.on")) for (const k in b.dataset) sel[k] = b.dataset[k];
+  const update = () => {
+    let any = false;
+    for (const p of box.querySelectorAll(".pr-panel")) {
+      p.hidden = !Object.keys(sel).every(k => p.dataset[k] === undefined || p.dataset[k] === sel[k]);
+      any = any || !p.hidden;
+    }
+    for (const b of box.querySelectorAll(".pr-btn")) {
+      const k = Object.keys(b.dataset)[0], trial = {...sel, [k]: b.dataset[k]};
+      b.disabled = ![...box.querySelectorAll(".pr-panel")].some(p =>
+        Object.keys(trial).every(kk => p.dataset[kk] === undefined || p.dataset[kk] === trial[kk]));
+    }
+  };
+  for (const b of box.querySelectorAll(".pr-btn")) b.addEventListener("click", () => {
+    const k = Object.keys(b.dataset)[0];
+    sel[k] = b.dataset[k];
+    for (const x of box.querySelectorAll(".pr-btn")) if (Object.keys(x.dataset)[0] === k) x.classList.toggle("on", x === b);
+    update();
+  });
+  update();
+}
 // collapsed appendix: open it when a link (or the page URL) points inside it
 const openFor = id => {
   const el = id && document.getElementById(id);
