@@ -3,7 +3,7 @@ title: "What Is the Fastest Way to Train Kimi K3 on 512 GB300s?"
 description: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s."
 summary: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-12-06T10:14:00-08:00
+lastmod: 2026-12-07T11:23:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
@@ -32,8 +32,7 @@ first principles, and a playbook for using it.</p>
 </ul>
 <p><em>A disclaimer: I am new to distributed training, and this is my first attempt at
 performance modeling, so you may find inefficiencies. Your feedback is very
-welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
-Performance Model Blog".</em></p>
+welcome: please <a href="https://github.com/anijain2305/anijain2305.github.io/issues">open an issue</a>.</em></p>
 <p>Everyone knows the prerequisite reads for distributed training, the two
 classics: the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale
 Playbook</a> and <a href="https://jax-ml.github.io/scaling-book/">How
@@ -53,9 +52,18 @@ my learning, so that I can now reason about parallelism with more confidence.
 For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
 expert parallelism.</p>
-<p>I also want to give a shout-out to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
+<p>I also want to give a loud shout-out to <a href="https://x.com/shuhuayu_">Shuhua Yu</a>, who did the hard job of
+actually pretraining Kimi K3 on 512 GB300s and babysitting many different
+parallelism configs. Along the way, he found and fixed many subtle issues that
+this post and its performance model silently benefit from. I also used the
+results of his runs to validate and refine parts of the performance model. A
+huge thanks for his work.</p>
+<p>Another shout-out goes to <a href="https://x.com/ezyang">Edward Yang</a>'s excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
 DeepSeek-V3</a> and its roofline. It was
 a large part of what inspired this study. Go read it if you have not already!</p>
+<p><em>An AI disclaimer: the figures and interactive visuals were generated with
+Claude Opus 5.5. All of the text was written by me first, and then polished
+with Claude.</em></p>
 <h2>The Playbook in Four Steps</h2>
 <p>The post turned out to be long, so here is the playbook in short. Steps 1 and 2
 find all the parallelism configs that fit in memory, and step 3 estimates their
@@ -82,15 +90,15 @@ configs.</p>
    the overlap penalty too: <em>hiding communication behind compute is not free</em>.</li>
 <li><strong>Rank the configs</strong> by their predicted step time (<a href="#sec-ranking">Section 5</a>).</li>
 </ol>
-<p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-6">Section 5.6</a>).
-This started as a paper study. Since then, a colleague ran 30 configs of Kimi
+<p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-5">Section 5.5</a>).
+This started as a paper study. Since then, Shuhua has run 30 configs of Kimi
 K3 on 512 GB300s, from 4K to 1M context, and we use those runs throughout to
 check the model: its memory fit, its step times, and its rankings
-(<a href="#sec-ranking-6">Section 5.6</a>).</p>
+(<a href="#sec-ranking-5">Section 5.5</a>).</p>
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">6 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -461,8 +469,8 @@ its output to a residual stream coming from the previous layer. In Kimi K3,
 each layer's input is instead a learned, softmax-weighted mix of many earlier
 layers' outputs. To keep the cost low, the layers are grouped into blocks of 12
 (the outlined rows above). Inside a block, the layer outputs add up into a
-running sum, the partial; when the block ends, the partial becomes one entry on
-a stack. Each layer's input then mixes the stack entries (the embedding and
+running sum, called the partial. When the block ends, the partial becomes one
+entry on a stack. Each layer's input then mixes the stack entries (the embedding and
 every finished block) with the current partial. With 93 layers, that is at most
 9 sources instead of 93, which keeps memory down. As we will see later, it also
 keeps the data passed between pipeline stages manageable.</p>
@@ -550,9 +558,7 @@ keeps the data passed between pipeline stages manageable.</p>
 </table>
 <p>Routed experts are 98% of the model: 92 layers x 896 experts of 33M parameters
 each. Yet each token only visits 16 of the 896, so a token touches about
-105B parameters, under 4% of the model. That gap sets up everything that
-follows: memory has to hold all 2.78T parameters, but compute only pays for the
-105B each token uses.</p>
+105B parameters, under 4% of the model.</p>
 <h2 id="sec-setup-2">1.2 The Cluster</h2>
 
 <p>The cluster has 512 GB300 GPUs, each with 297 GB of memory a program can use
@@ -570,10 +576,10 @@ collectives get less, and how much depends on the message size, so we measure
 it (<a href="#sec-latency-2-1">Section 4.2.1</a>). Between NVL domains, traffic goes over InfiniBand: each
 GPU has two NICs of 50 GB/s per direction, 100 GB/s in total, about 9x less
 than NVLink's peak.</p>
-<p>Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
-its memory is where offloaded activations go (<a href="#sec-activations-2-1">Section 3.2.1</a>). A 4-GPU
-host, two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
-OS and our own processes, which leaves 172 GB per GPU to help fit the training
+<p><strong>Host memory.</strong> Every two GPUs share a Grace CPU, connected to each over a
+C2C link, and we use its memory to offload activations (<a href="#sec-activations-2-1">Section 3.2.1</a>).
+A 4-GPU host, with two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
+OS and our own processes, which leaves 172 GB per GPU for the training
 footprint.</p>
 <h2 id="sec-setup-3">1.3 The Training Run</h2>
 
@@ -584,12 +590,11 @@ footprint.</p>
   the local batch per GPU: with a <code>dp_shard</code> of 512, each GPU gets 8 sequences
   at 8K, but only 1 at 64K.</li>
 <li><strong>Precision.</strong> The precision decides the numerics. We use mixed precision:<ul>
-<li>master weights, gradients and optimizer state (Muon) stay in fp32;</li>
-<li>the routed experts run their matmuls in MXFP8 (8-bit operands with a
-  shared scale per 32 elements);</li>
-<li>the dense linears (attention projections, shared experts) run in MXFP8
-  too, as our 512-GPU runs did; the router stays bf16. (The Kimi K3 report
-  limits MXFP8 to the routed experts.)</li>
+<li>Master weights, gradients and optimizer state (Muon) stay in fp32.</li>
+<li>The routed experts run their matmuls in MXFP8 (8-bit operands with a
+  shared scale per 32 elements).</li>
+<li>The dense linears (attention projections, shared experts) run in MXFP8
+  too. The router stays in bf16.</li>
 </ul>
 </li>
 <li><strong>TorchTitan config.</strong> We train with TorchTitan, so the relevant settings
@@ -612,9 +617,7 @@ footprint.</p>
 
 <p>With the setup done, let's try to fit the model's weights on our cluster. This
 section covers step 1 of the playbook, and starts the memory half of the
-performance model. We find the parallelism configs whose weight footprint fits:
-the persistent state (master weights, gradients and optimizer state) plus the
-working set (the unsharded weights and gradients of the layers in flight).
+performance model. We find the parallelism configs whose weight footprint fits.
 Whatever is left of the GPU's memory is that config's budget for activations,
 which <a href="#sec-activations">Section 3</a> then spends.</p>
 <h2 id="sec-weights-1">2.1 What Is the Memory Footprint We Are Dealing With?</h2>
@@ -660,8 +663,8 @@ momentum buffer). That is 12 bytes per parameter:</p>
 </tr>
 </tbody>
 </table>
-<p>That totals 33.4 TB, about 112 times one GPU's 297 GB: a huge footprint, and we
-have not even counted the activations yet.</p>
+<p>That totals 33.4 TB, about 112 times one GPU's 297 GB. That is already a huge
+footprint, and we have not even counted the activations yet.</p>
 <p><strong>Stashed activations.</strong> These are the tensors the forward pass keeps for the
 backward pass (through <code>save_for_backward</code> in an <code>autograd.Function</code>, and the
 same mechanism inside PyTorch's own ops). We look at them in detail later.
@@ -669,7 +672,7 @@ Without any rematerialization, offloading or DistMoE, one sequence stashes
 746 GB at 8K and 6.0 TB at 64K. We measure them with a simple pair of
 <a href="https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html">saved-tensor hooks</a>.</p>
 <p>All of this is deliberately simple: no parallelism, no remat, no offloading
-yet. Here is all of it:</p>
+yet.</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><svg viewBox="0 0 760 160" width="100%" role="img" aria-label="persistent state by kind and saved activations at 8K, log2 axis">
 <line x1="250.0" x2="250.0" y1="18" y2="126" stroke="#e1e0d9"/>
 <line x1="279.7" x2="279.7" y1="18" y2="126" stroke="#e1e0d9"/>
@@ -744,9 +747,9 @@ yet. Here is all of it:</p>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="625.9161769915906" y="103.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">5.97 TB</text>
 </svg></div></div>
 
-<p><em>Log2 axis: each gridline is a factor of 2, so halving something (say, sharding
-it over 2 GPUs) shortens its bar by exactly one gridline. The labels mark powers
-of 10. The dashed line is one GPU.</em></p>
+<p><em>Log2 axis: each gridline is a factor of 2, so halving something (say,
+sharding it over 2 GPUs) shortens its bar by exactly one gridline. The labels
+mark powers of 10. The dashed line is one GPU.</em></p>
 <p>The key takeaway is the magnitude. The whole cluster has 512 x 297 GB = 152 TB, and
 the persistent state alone fills more than a fifth of it. The stashed activations of a
 single 8K sequence, 746 GB, are 2.5 times one GPU. It is an understatement to
@@ -764,8 +767,8 @@ persistent state across those 512 copies is <a href="https://arxiv.org/abs/1910.
 <ul>
 <li><strong>ZeRO-1</strong> shards the master weights and the optimizer state.</li>
 <li><strong>ZeRO-2</strong> also shards the gradients.</li>
-<li><strong>ZeRO-3</strong> also shards the <em>compute weights</em>, the copy the matmuls run on and
-  part of the <em>working set</em> (more on that below). This is what PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP</a> does by default, as
+<li><strong>ZeRO-3</strong> also shards the <em>compute weights</em>, the unsharded weights the
+  matmuls run on, and part of the <em>working set</em> (more on that below). This is what PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP</a> does by default, as
   long as you are not using pipeline parallelism (under PP it uses ZeRO-1, as we will see later). So I
   use "ZeRO-3" and "FSDP" interchangeably.</li>
 </ul>
@@ -786,7 +789,7 @@ weights take 1 byte per parameter, which is why it is close to 2.79 TB, about
 one byte per parameter. Keep an eye on the working set; it matters a lot in a performance
 model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.</p>
 <p>Note that communication costs memory of its own. Each NCCL communicator
-allocates buffers for its ring and tree algorithms; on our cluster we measured
+allocates buffers for its ring and tree algorithms. On our cluster we measured
 1.07 GB per communicator. A config uses several (FSDP, EP, CP, PP, the
 optimizer's groups), 8 in our experiments. With CUDA's own context, we round
 this overhead up to 10 GB per GPU (the table's CUDA + NCCL column), to stay a
@@ -805,11 +808,10 @@ weights while the current layer computes, so it holds two layers' worth of
 weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
 get very close, 387 GB, but that is still over the 297 GB of one GPU.</p>
 <p>Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
-would the ZeRO-3 row look like? The persistent state halves, sure. But what
-about the working set? Does it budge? No. Each GPU still holds two
-whole layers in flight, however many GPUs share the shards. Time for our first
-nugget:</p>
-<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.</p></div>
+would the ZeRO-3 row look like? The persistent state halves. But what about
+the working set? Does it change? No. Each GPU still holds two whole layers in
+flight, however many GPUs share the shards. This brings us to our first nugget:</p>
+<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than one GPU holds.</p></div>
 
 <p>So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
@@ -823,21 +825,21 @@ FSDP-sharded over the remaining 512 / 64 = 8 GPUs. The dense layers do not
 take part in EP. They stay FSDP-sharded over all 512 GPUs.</p>
 <p>So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU <strong>gathers</strong> for a
-layer, its working set: only its group's 14 experts, instead of all 896. The
-working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-total down to 95.3 GB per GPU, well under one GPU.</p>
+layer, its working set. Instead of all 896 experts, each GPU now gathers only
+its group's 14. The working set shrinks 27x, from 302 GB to just 11.0 GB,
+bringing the total down to 95.3 GB per GPU, well under one GPU.</p>
 <div class="figure"><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th colspan="2" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Outside PyTorch</th><th rowspan="2" style="border-left: 2px solid #898781;">Total</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights (MXFP8)</th><th style="text-align: center !important;">Gradients (fp32)</th><th style="border-left: 2px solid #898781;text-align: center !important;">CUDA + NCCL</th></tr><tr style="opacity: 0.4;"><td>No sharding</td><td style="border-left: 2px solid #898781;">11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="border-left: 2px solid #898781;">-</td><td>-</td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>33.4 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-1</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>-</td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>14.0 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-2</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>3.11 TB</b></td></tr><tr><td>ZeRO-3 / FSDP</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">60.5 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>387 GB</b></td></tr><tr style="box-shadow: inset 4px 0 0 #2a78d6;"><td><b>FSDP + EP 64</b><span class="sub" style="color: #2a78d6; font-weight: 600;">new: expert parallelism</span></td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">2.21 GB<span class="sub"><b>27x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12);">8.77 GB<span class="sub"><b>28x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>95.3 GB</b></td></tr></table></div>
 
 <p>EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
-On NCCL they would cost memory too: NCCL keeps buffers for every peer of an
-all-to-all, about 26 GB per GPU at EP 64. DistMoE writes straight into its
-peers' symmetric memory and avoids them (<a href="#sec-methodology-3">Appendix A.3</a> has the measurements).</p>
+On NCCL they would cost memory too. NCCL keeps buffers for every peer of an
+all-to-all, and we measured about 26 GB per GPU at EP 64. DistMoE writes
+straight into its peers' symmetric memory and avoids them (<a href="#sec-methodology-3">Appendix A.3</a> has the measurements).</p>
+<p>So with FSDP and EP together, each GPU's share of the weights finally fits.</p>
 <p><strong>Wait, why pair EP with FSDP and not with TP?</strong> My colleague Tianyu asked me
-this question at this point in my walkthrough. If you are
-stumped like I was, look at how EP changes the makeup of the working set.
-Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
+this question, and I did not have a good answer. To answer it, let's look at
+how EP changes the makeup of the working set. Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
 1/64 of them, while the dense layers stay the same, so their share grows to 58%:</p>
 <div class="figure"><svg viewBox="0 0 760 320" width="100%" role="img" aria-label="working set per GPU: routed experts vs dense layers, FSDP 512 without and with EP 64, log2 axis"><line x1="70" x2="590" y1="270.0" y2="270.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="274.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2 GB</text><line x1="70" x2="590" y1="240.0" y2="240.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="244.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 GB</text><line x1="70" x2="590" y1="210.0" y2="210.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="214.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8 GB</text><line x1="70" x2="590" y1="180.0" y2="180.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="184.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 GB</text><line x1="70" x2="590" y1="150.0" y2="150.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="154.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">32 GB</text><line x1="70" x2="590" y1="120.0" y2="120.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="124.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64 GB</text><line x1="70" x2="590" y1="90.0" y2="90.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="94.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">128 GB</text><line x1="70" x2="590" y1="60.0" y2="60.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="64.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">256 GB</text><line x1="70" x2="590" y1="30.0" y2="30.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="34.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">512 GB</text><text x="62" y="16" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">working set per GPU, log2 axis</text><line x1="330" x2="330" y1="30" y2="270" stroke="#e1e0d9" stroke-width="1.4"/><text x="330" y="296" font-size="12" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">FSDP 512</text><line x1="560" x2="560" y1="30" y2="270" stroke="#e1e0d9" stroke-width="1.4"/><text x="560" y="296" font-size="12" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">FSDP 512 + EP 64</text><circle cx="542.4" cy="220.0" r="13" fill="none" stroke="#52514e" stroke-width="1" stroke-dasharray="2 2"/><text x="542.4457366910617" y="199.97712582905243" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">the flip</text><g><title>Routed experts: 296 GB -> 4.63 GB</title><line x1="330" x2="560" y1="53.7" y2="233.7" stroke="#2a78d6" stroke-width="2.5"/><circle cx="330" cy="53.7" r="5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><circle cx="560" cy="233.7" r="5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/></g><text x="318" y="57.715244940395365" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Routed experts 296 GB (98%)</text><text x="572" y="243.7152449403954" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.63 GB (42%)</text><g><title>Dense layers: 6.35 GB -> 6.35 GB</title><line x1="330" x2="560" y1="220.0" y2="220.0" stroke="#eb6834" stroke-width="2.5"/><circle cx="330" cy="220.0" r="5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><circle cx="560" cy="220.0" r="5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/></g><text x="318" y="223.97712582905243" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Dense layers 6.35 GB (2%)</text><text x="572" y="219.97712582905243" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">6.35 GB (58%)</text><text x="572" y="255.7152449403954" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64x smaller</text><text x="572" y="201.97712582905243" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">unchanged</text></svg></div>
 
@@ -852,53 +854,54 @@ and explore TP.</p>
 
 <p><strong>How does TP sharding work?</strong> EP was carved out of the FSDP axis. TP instead
 gets an axis of its own, because it splits the model in a different way.
-Conceptually, though, its weight sharding is much like EP's: TP first splits
+Conceptually, though, its weight sharding is similar to EP's: TP first splits
 the dense weights, and each TP shard is then FSDP-sharded over the FSDP axis.
 With TP 2, the mesh is 256 (FSDP) x 2 (TP), and a TP-sharded parameter is still
 split 2 x 256 = 512 ways, so the persistent state per GPU does not move.</p>
 <p>The interesting question is how TP works inside the MoE layers. TorchTitan has
-no expert TP. Instead, <strong>the TP ranks become EP ranks</strong>: EP is carved out of the
+no expert TP. Instead, the TP ranks become EP ranks. EP is carved out of the
 FSDP and TP axes together. With EP 64 and TP 2, each group of 14 experts is
-still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts; it only
+still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts. It only
 shrinks the dense part.</p>
-<p><strong>What TP buys.</strong> For memory under FSDP + EP, not much: the dense part of the
+<p><strong>What TP buys.</strong> For memory under FSDP + EP, not much. The dense part of the
 working set is already small. TP has more to go after under ZeRO-1, which we
 discarded earlier. So let's bring ZeRO-1 back and pair it with EP instead of
 FSDP. With EP 64, the experts' gradients drop to 170 GB while the dense ones
-stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.</p>
+stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.
+But is TP really feasible here?</p>
 <div class="figure"><div class="tpfix-wrap"><svg class="tpfix-lines" aria-hidden="true"></svg><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Outside PyTorch</th><th rowspan="2" style="border-left: 2px solid #898781;">Total</th><th rowspan="2" style="border-left: 2px solid #898781;">Left for activations</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights</th><th style="border-left: 2px solid #898781;text-align: center !important;">CUDA + NCCL</th></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 64</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td>397 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep64">experts 170 GB (1/64)</span></span></td><td><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">102 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep64">experts 42.6 GB (1/64)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>559 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 262 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep64">TP cannot shrink: <b>272 GB</b>, leaving 24.7 GB: too little room: even TP 8 needs 61.3 GB</span></td><td colspan="2"></td></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 128</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td>312 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep128">experts 85.1 GB (1/128)</span></span></td><td><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">81.1 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep128">experts 21.3 GB (1/128)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>453 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 156 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep128">TP cannot shrink: <b>166 GB</b>, leaving 131 GB: room for TP, but EP 128 spans two NVL domains: too slow</span></td><td colspan="2"></td></tr></table></div></div>
 
 <ul>
-<li><strong>EP 64: too little room.</strong> The boxed parts are what TP cannot touch (CUDA
-  and NCCL's buffers included). They add up to 272 GB, leaving 25 GB of the
-  GPU's 297 GB, and even at TP 8 the dense part needs 61 GB.</li>
-<li><strong>EP 128: too slow.</strong> The part TP cannot touch drops to 166 GB, which leaves
-  plenty of room. But an EP group of 128 spans two NVL domains, so half of
-  DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>). TorchTitan also
-  cannot run ZeRO-1 without PP today.</li>
+<li><strong>EP 64: too little room.</strong> The boxed parts are what TP cannot touch. They
+  add up to 272 GB, leaving only 25 GB for the dense part and the activations.
+  Even at TP 8, the dense part alone needs 61 GB.</li>
+<li><strong>EP 128: too slow.</strong> Here, the part TP cannot touch drops to 166 GB, which
+  leaves plenty of room. But an EP group of 128 spans two NVL domains, so half
+  of DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>).</li>
 </ul>
-<p>So we skip ranking these configs. Does that make TP useless? No. In this model
-TP does not pay off for the weights: under ZeRO-1 there is no room for it, and
-FSDP is what shrinks the weight footprint. But TP also splits each sequence,
-which shrinks the activation footprint. Once FSDP has made the weights small,
+<p>So we drop these ZeRO-1 + EP + TP configs from here on. This subsection is
+just a thought exercise to show where TP can shrink the weights: the dense
+part, once EP has shrunk the experts.</p>
+<p>Does that make TP useless? No. In this model, TP does not pay off for the
+weights, but it also splits each sequence, which shrinks the activation
+footprint. Once FSDP has made the weights small,
 that is where TP earns its place, as we will see in <a href="#sec-activations-2-2">Section 3.2.2</a>.</p>
 <h3 id="sec-weights-2-4">2.2.4 Shrinking the Weights with PP</h3>
 
 <p>Before we turn to activations, let's look at pipeline parallelism (PP). PP is
-known to be complex, because the training system is no longer SPMD: you have to
+known to be complex, because the training system is no longer SPMD. We have to
 send data between pipeline stages, balance the stages, pick a pipeline schedule,
 and more. So why take on all that complexity when an FSDP config already fits in
 memory? The reason is FSDP's communication. FSDP gathers and reduce-scatters
 every layer for every microbatch. If there is not enough compute to hide it,
-that communication is exposed; and even when it is hidden, it slows down the
+that communication is exposed. And even when it is hidden, it slows down the
 compute it overlaps with (as we will measure later). If that is the case in your
 pretraining run, PP becomes an attractive option.</p>
 <p><strong>How PP shards.</strong> PP splits the layers into stages, and each stage owns a group
 of GPUs, within which it is SPMD. With PP 8, for example, each stage holds 12 of
 the 93 layers on 64 GPUs. Everything we have seen so far then happens <em>inside</em> a
 stage: ZeRO-1 shards the stage's master weights and optimizer state over its
-GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
-(discussed later).</p>
+GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP.</p>
 <p>The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from <a href="#sec-weights-2-3">Section 2.2.3</a> with ZeRO-1 + PP on the rank
 that holds the most weights. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
@@ -941,7 +944,7 @@ moves by more than about 3 GB. What it does change is the activations, as we wil
 see in <a href="#sec-activations-2-3">Section 3.2.3</a>. And the ranks do not have the same room for
 activations: at PP 8, the last rank has about 12 GB more than the others, and
 at PP 16, about 24 GB.</p>
-<p>That wraps up the weights. We have a few candidates that fit in memory; next,
+<p>That wraps up the weights. We have a few candidates that fit in memory. Next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
 <h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">13 min read &middot; <a href="#toc">&#8593; Contents</a></div>
@@ -1011,7 +1014,7 @@ depending on how unevenly the tokens are routed.</p>
 <li><strong>Its inputs</strong>, because that is what DistMoE recomputes from. These are
   ordinary saved tensors (DistMoE stashes them with <code>save_for_backward</code>), so
   they can be offloaded like any other activation. The activation buffer and
-  the scratch below are preallocated, so they cannot.</li>
+  the scratch below are preallocated, so they cannot be offloaded.</li>
 <li><strong>Its output.</strong> DistMoE manages its own recompute, so when the rest of a
   layer is rematerialized in backward (full remat, next section), DistMoE is
   not run again. The ops after it need its output to carry on the recompute,
@@ -1031,7 +1034,7 @@ depending on how unevenly the tokens are routed.</p>
   stashes, nothing is recomputed. 683 GB.</li>
 <li><strong>All recompute</strong> (the smallest buffer, today's default): every MoE layer
   recomputes, our counterpart to full remat for the routed experts, at the cost
-  of a slightly longer backward. 368 GB.</li>
+  of a longer backward. 368 GB.</li>
 </ul>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><svg viewBox="0 0 760 204" width="100%" role="img" aria-label="activations of one 8K sequence, without DistMoE and with DistMoE&#x27;s MoE layers all stashing or all recomputing, by part">
 <line x1="250.0" x2="250.0" y1="18" y2="126" stroke="#e1e0d9"/>
@@ -1145,8 +1148,8 @@ depending on how unevenly the tokens are routed.</p>
 
 <p>Even stashing everything, DistMoE stashes less than PyTorch's 746 GB, scratch
 included; recomputing everything, the intermediates are gone entirely. The
-buffer size in between is a knob one can tune. We did not: we keep every MoE
-layer recomputing, and <a href="#sec-activations-2-1">Section 3.2.1</a> explains why.</p>
+buffer size in between is a knob one can tune. We keep every MoE layer
+recomputing, though, and <a href="#sec-activations-2-1">Section 3.2.1</a> explains why.</p>
 <div class="note"><div class="note-label">Side note</div><p>The meta point here is that a performance model must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.</p></div>
 
 <p>That is our problem statement: at 8K, fit 368 GB of activations (2.9 TB at
@@ -1190,11 +1193,11 @@ devlog</a>.</em></p>
 every rank has its own budget. We search it greedily, one layer and one region
 at a time. Each layer's stash splits into four regions a policy can move:</p>
 <ul>
-<li><strong>core attention</strong>, the attention kernel's saved state (with Ulysses CP, its
-  all-to-all buffers too, which it stashes for backward);</li>
-<li><strong>the attention projections</strong>;</li>
-<li><strong>the feed-forward linears</strong> (shared experts, router, DistMoE's projections);</li>
-<li><strong>DistMoE's saved inputs</strong>, which can only be offloaded, since DistMoE
+<li>Core attention: the attention kernel's saved state (with Ulysses CP, its
+  all-to-all buffers too, which it stashes for backward).</li>
+<li>The attention projections.</li>
+<li>The feed-forward linears: shared experts, router, and DistMoE's projections.</li>
+<li>DistMoE's saved inputs, which can only be offloaded, since DistMoE
   recomputes from them.</li>
 </ul>
 <p>Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
@@ -1204,12 +1207,14 @@ leave it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. It works within two budgets: offload can use the 172 GB of CPU memory
 per GPU from <a href="#sec-setup-2">Section 1.2</a>, and we keep 10.7 GB of every GPU free as a margin.</p>
-<p>The moves are coarse: each one is a whole region of one layer, so the last
-move can overshoot and free far more memory than needed. When that happens,
-the greedy undoes earlier moves, starting with the ones whose undo saves the
-most time per byte, layer by layer, until the next one would no longer fit.
-Here is what that looks like on the third rank of PP 16 with <code>v = 2</code> at 8K, with remat only
-to keep the picture simple:</p>
+<p><em>I did not spend much time tuning this greedy algorithm, so there is likely
+room to improve it.</em></p>
+<p>The greedy's moves are coarse. Each one is a whole region of one layer, so the
+last move can overshoot and free far more memory than needed. When that
+happens, the greedy undoes earlier moves, starting with the ones whose undo
+saves the most time per byte, layer by layer, until the next one would no
+longer fit. Here is what that looks like on the third rank of PP 16 with
+<code>v = 2</code> at 8K, with remat only to keep the picture simple:</p>
 <div class="figure"><svg viewBox="0 0 760 400" width="100%" role="img" aria-label="the greedy's moves on one pipeline rank at 8K: freeing moves until the rank fits, the last overshoots the budget, buy-back undoes two"><line x1="64.0" x2="64.0" y1="34" y2="342" stroke="#e1e0d9"/><line x1="64.0" x2="64.0" y1="342" y2="346" stroke="#52514e"/><text x="64.0" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">100 GB</text><line x1="137.0" x2="137.0" y1="34" y2="342" stroke="#e1e0d9"/><line x1="137.0" x2="137.0" y1="342" y2="346" stroke="#52514e"/><text x="137.04347826086956" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">150 GB</text><line x1="210.1" x2="210.1" y1="34" y2="342" stroke="#e1e0d9"/><line x1="210.1" x2="210.1" y1="342" y2="346" stroke="#52514e"/><text x="210.08695652173913" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">200 GB</text><line x1="283.1" x2="283.1" y1="34" y2="342" stroke="#e1e0d9"/><line x1="283.1" x2="283.1" y1="342" y2="346" stroke="#52514e"/><text x="283.1304347826087" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">250 GB</text><line x1="356.2" x2="356.2" y1="34" y2="342" stroke="#e1e0d9"/><line x1="356.2" x2="356.2" y1="342" y2="346" stroke="#52514e"/><text x="356.17391304347825" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">300 GB</text><line x1="429.2" x2="429.2" y1="34" y2="342" stroke="#e1e0d9"/><line x1="429.2" x2="429.2" y1="342" y2="346" stroke="#52514e"/><text x="429.2173913043478" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">350 GB</text><line x1="502.3" x2="502.3" y1="34" y2="342" stroke="#e1e0d9"/><line x1="502.3" x2="502.3" y1="342" y2="346" stroke="#52514e"/><text x="502.2608695652174" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">400 GB</text><line x1="575.3" x2="575.3" y1="34" y2="342" stroke="#e1e0d9"/><line x1="575.3" x2="575.3" y1="342" y2="346" stroke="#52514e"/><text x="575.304347826087" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">450 GB</text><line x1="648.3" x2="648.3" y1="34" y2="342" stroke="#e1e0d9"/><line x1="648.3" x2="648.3" y1="342" y2="346" stroke="#52514e"/><text x="648.3478260869565" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">500 GB</text><line x1="721.4" x2="721.4" y1="34" y2="342" stroke="#e1e0d9"/><line x1="721.4" x2="721.4" y1="342" y2="346" stroke="#52514e"/><text x="721.3913043478261" y="359" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">550 GB</text><line x1="64" x2="736" y1="342.0" y2="342.0" stroke="#e1e0d9"/><line x1="60" x2="64" y1="342.0" y2="342.0" stroke="#52514e"/><text x="56" y="346.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">0.0 s</text><line x1="64" x2="736" y1="280.4" y2="280.4" stroke="#e1e0d9"/><line x1="60" x2="64" y1="280.4" y2="280.4" stroke="#52514e"/><text x="56" y="284.4" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">0.5 s</text><line x1="64" x2="736" y1="218.8" y2="218.8" stroke="#e1e0d9"/><line x1="60" x2="64" y1="218.8" y2="218.8" stroke="#52514e"/><text x="56" y="222.8" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1.0 s</text><line x1="64" x2="736" y1="157.2" y2="157.2" stroke="#e1e0d9"/><line x1="60" x2="64" y1="157.2" y2="157.2" stroke="#52514e"/><text x="56" y="161.2" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1.5 s</text><line x1="64" x2="736" y1="95.6" y2="95.6" stroke="#e1e0d9"/><line x1="60" x2="64" y1="95.6" y2="95.6" stroke="#52514e"/><text x="56" y="99.6" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.0 s</text><line x1="64" x2="736" y1="34.0" y2="34.0" stroke="#e1e0d9"/><line x1="60" x2="64" y1="34.0" y2="34.0" stroke="#52514e"/><text x="56" y="38.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.5 s</text><line x1="64" x2="736" y1="342" y2="342" stroke="#52514e"/><line x1="64" x2="64" y1="34" y2="342" stroke="#52514e"/><text x="400.0" y="380" font-size="12" fill="#52514e" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">memory for activations on this rank at its worst moment</text><text x="64" y="20" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">time added per update (recompute)</text><line x1="155.9" x2="155.9" y1="34" y2="342" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="4 3"/><text x="161.93765893814543" y="46" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">budget: 163 GB</text><rect x="105.2" y="48.4" width="107.6" height="91.4" fill="none" stroke="#898781" stroke-dasharray="2 2"/><polyline fill="none" stroke="#898781" stroke-width="2" points="665.9,342.0 569.8,315.2 473.6,288.5 431.3,269.0 374.3,242.2 317.3,215.4 271.7,182.5 226.2,149.5 201.1,130.0 183.0,115.5 165.0,100.9 116.9,60.7"/><polyline fill="none" stroke="#eb6834" stroke-width="2.6" points="116.9,60.7 134.9,75.3 153.0,89.8"/><circle cx="665.9" cy="342.0" r="3" fill="#898781"/><text x="659.9274709971478" y="332.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">no remat</text><circle cx="569.8" cy="315.2" r="3" fill="#898781"/><text x="575.7666691606261" y="308.23812427807974" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text><circle cx="473.6" cy="288.5" r="3" fill="#898781"/><text x="479.60586732410434" y="281.47624855615953" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2</text><circle cx="431.3" cy="269.0" r="3" fill="#898781"/><text x="437.2770197414957" y="261.96304954880054" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">3</text><circle cx="374.3" cy="242.2" r="3" fill="#898781"/><text x="380.2928408754087" y="235.2011738268803" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="317.3" cy="215.4" r="3" fill="#898781"/><text x="323.3086620093218" y="208.43929810496007" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">5</text><circle cx="271.7" cy="182.5" r="3" fill="#898781"/><text x="277.7486046875826" y="175.47668266496856" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">6</text><circle cx="226.2" cy="149.5" r="3" fill="#898781"/><text x="232.18854736584348" y="142.51406722497708" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">7</text><circle cx="201.1" cy="130.0" r="3" fill="#898781"/><circle cx="183.0" cy="115.5" r="3" fill="#898781"/><circle cx="165.0" cy="100.9" r="3" fill="#898781"/><circle cx="116.9" cy="60.7" r="3" fill="#898781"/><circle cx="134.9" cy="75.3" r="4" fill="#eb6834"/><circle cx="153.0" cy="89.8" r="4" fill="#eb6834"/><rect x="420" y="40" width="310" height="180" fill="#fff" stroke="#898781" stroke-dasharray="2 2"/><line x1="212.8" y1="48.4" x2="420" y2="80" stroke="#898781" stroke-dasharray="2 2"/><text x="722" y="55" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">zoomed in</text><text x="490.5" y="213" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">139 GB</text><text x="585.0" y="213" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">165 GB</text><text x="679.5" y="213" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">191 GB</text><line x1="577.4" x2="577.4" y1="60" y2="202" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="4 3"/><polyline fill="none" stroke="#898781" stroke-width="2" points="690.7,182.3 645.4,159.0 600.0,135.8 479.3,71.7"/><polyline fill="none" stroke="#eb6834" stroke-width="2.6" points="479.3,71.7 524.6,94.9 570.0,118.1"/><g><title>move 8: 194 GB for activations, 1.72 s added</title><circle cx="690.7" cy="182.3" r="3.5" fill="#898781"/></g><text x="697.6771416894414" y="175.26190239736715" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text><g><title>move 9: 181 GB for activations, 1.84 s added</title><circle cx="645.4" cy="159.0" r="3.5" fill="#898781"/></g><text x="652.3579838801604" y="152.03349724670588" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9</text><g><title>move 10: 169 GB for activations, 1.96 s added</title><circle cx="600.0" cy="135.8" r="3.5" fill="#898781"/></g><text x="607.0388260708795" y="128.80509209604463" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10</text><g><title>move 11: 136 GB for activations, 2.28 s added</title><circle cx="479.3" cy="71.7" r="3.5" fill="#898781"/></g><text x="486.3228583105585" y="64.67262200329107" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">11: overshoots by 26.7 GB</text><g><title>move 12: 149 GB for activations, 2.16 s added</title><circle cx="524.6" cy="94.9" r="5" fill="#eb6834"/></g><text x="516.6420161198396" y="111.90102715395224" font-size="12" fill="#eb6834" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">12</text><g><title>move 13: 161 GB for activations, 2.05 s added</title><circle cx="570.0" cy="118.1" r="5" fill="#eb6834"/></g><text x="561.9611739291205" y="135.12943230461354" font-size="12" fill="#eb6834" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">13</text><text x="582.3517211798443" y="196" font-size="10" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">budget</text></svg><table class="bb-key"><tr><th>Move</th><th>Layer</th><th>Region</th><th>Goes to</th><th>Memory change</th><th>Time change</th><th>Activations after<span class="sub">vs the 163 GB budget</span></th><th>Total time</th></tr><tr><td>0</td><td colspan="5">no remat (DistMoE recomputing)</td><td style="text-align: right;">512 GB (+349)</td><td style="text-align: right;">0.00 s</td></tr><tr><td>1</td><td>5 (KDA)</td><td>core attention</td><td>recompute</td><td>&minus;65.8 GB</td><td>+0.22 s</td><td>446 GB (+283)</td><td>0.22 s</td></tr><tr><td>2</td><td>6 (KDA)</td><td>core attention</td><td>recompute</td><td>&minus;65.8 GB</td><td>+0.22 s</td><td>380 GB (+217)</td><td>0.43 s</td></tr><tr><td>3</td><td>7 (MLA)</td><td>attention projections</td><td>recompute</td><td>&minus;29.0 GB</td><td>+0.16 s</td><td>351 GB (+188)</td><td>0.59 s</td></tr><tr><td>4</td><td>53 (KDA)</td><td>core attention</td><td>recompute</td><td>&minus;39.0 GB</td><td>+0.22 s</td><td>312 GB (+149)</td><td>0.81 s</td></tr><tr><td>5</td><td>54 (KDA)</td><td>core attention</td><td>recompute</td><td>&minus;39.0 GB</td><td>+0.22 s</td><td>273 GB (+110)</td><td>1.03 s</td></tr><tr><td>6</td><td>5 (KDA)</td><td>attention projections</td><td>recompute</td><td>&minus;31.2 GB</td><td>+0.27 s</td><td>242 GB (+79.3)</td><td>1.29 s</td></tr><tr><td>7</td><td>6 (KDA)</td><td>attention projections</td><td>recompute</td><td>&minus;31.2 GB</td><td>+0.27 s</td><td>211 GB (+48.1)</td><td>1.56 s</td></tr><tr><td>8</td><td>55 (MLA)</td><td>attention projections</td><td>recompute</td><td>&minus;17.2 GB</td><td>+0.16 s</td><td>194 GB (+30.9)</td><td>1.72 s</td></tr><tr><td>9</td><td>5 (KDA)</td><td>feed-forward linears</td><td>recompute</td><td>&minus;12.4 GB</td><td>+0.12 s</td><td>181 GB (+18.6)</td><td>1.84 s</td></tr><tr><td>10</td><td>6 (KDA)</td><td>feed-forward linears</td><td>recompute</td><td>&minus;12.4 GB</td><td>+0.12 s</td><td>169 GB (+6.19)</td><td>1.96 s</td></tr><tr><td>11</td><td>7 (MLA)</td><td>core attention</td><td>recompute</td><td>&minus;32.9 GB</td><td>+0.33 s</td><td>136 GB (&minus;26.7)</td><td>2.28 s</td></tr><tr style="color: #eb6834; font-weight: 600;"><td>12</td><td>5 (KDA)</td><td>feed-forward linears</td><td>back on the GPU</td><td>+12.4 GB</td><td>&minus;0.12 s</td><td>149 GB (&minus;14.4)</td><td>2.16 s</td></tr><tr style="color: #eb6834; font-weight: 600;"><td>13</td><td>6 (KDA)</td><td>feed-forward linears</td><td>back on the GPU</td><td>+12.4 GB</td><td>&minus;0.12 s</td><td>161 GB (&minus;2.02)</td><td>2.05 s</td></tr></table><div class="bb-foot"><span style="color: #898781;">&#9679;</span> freeing moves, until the rank fits &nbsp; <span style="color: #eb6834;">&#9679;</span> buy-back moves: 2.28 s to 2.05 s (10% less), 2.02 GB under the budget</div></div>
 
 <p>Up to move 11, each move takes the region that frees the most memory per
@@ -1234,7 +1239,8 @@ gets 8x longer? Here is its GPU memory at both contexts after the greedy:</p>
 leaves just 39 GB for activations, and the activations start at about 3 TB.
 The greedy recomputes and offloads all it can, until CPU memory is full, and
 gets them down to 143 GB, still almost four times the space. Most of what
-remains, 141 GB, is the layer inputs that every recompute starts from. Is there
+remains, 141 GB, is the layer inputs that every recompute starts from, and
+with CPU memory already full, they cannot be offloaded either. Is there
 another lever? Yes: context and tensor parallelism.</p>
 <h3 id="sec-activations-2-2">3.2.2 Shrinking Activations with Context and Tensor Parallelism</h3>
 
@@ -1693,15 +1699,12 @@ moe[MLA] gpu:20 host:3"><td>CP 8 x TP 2, v = 2<span class="sub">DP 4 &middot; CP
 in memory, each with the remat and offload setting its greedy path picked to
 trade memory for speed. The <a href="#sec-ranking">Section 5</a> puts them in order.</p>
 <hr class="section-sep">
-<h1 id="sec-latency">4. The Latency Model</h1><div class="sec-meta">19 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-latency">4. The Latency Model</h1><div class="sec-meta">18 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>Memory told us which parallelism configs fit. Now we build the second half of
 the performance model (step 3 of the playbook): a latency model that estimates
-their step times. It comes in parts: a compute model, assuming no
-communication (<a href="#sec-latency-1">Section 4.1</a>); a communication model, for how long each
-collective takes and how much it slows down the compute it overlaps
-(<a href="#sec-latency-2">Section 4.2</a>); the pipeline's hops and schedules (<a href="#sec-latency-3">Section 4.3</a>); and how they
-combine into one step time per config (<a href="#sec-latency-4">Section 4.4</a>).</p>
+their step times. The model is built in four parts. First, a compute model, assuming no
+communication (<a href="#sec-latency-1">Section 4.1</a>). Then, a communication model to estimate collectives runtime and their slowdown when overlapped with compute. Then we model pipeline related overheads, like hops and bubbles. And finally, we put the three together to estimate the step time.</p>
 <h2 id="sec-latency-1">4.1 Compute Latency Model</h2>
 
 <p>My approach here is slightly different from a conventional roofline analysis.
@@ -1709,7 +1712,7 @@ The famous roofline plot of arithmetic intensity against FLOPS is a powerful
 way to tell whether a kernel is memory- or compute-bound, and how fast it could
 be. But our goal is different. We do not plan to change the DistMoE kernels or
 our GEMM kernels. In fact, many operations in our model will not be scrutinized
-for performance at all: we treat them as frozen, because they already went
+for performance at all. We treat them as frozen, because they already went
 through serious performance work (which likely used those famous plots). Our
 goal is a first-order ranking of the parallelism configs that fit.</p>
 <p>So we take a simple approach. For compute-bound operators, we assume they have
@@ -1718,16 +1721,15 @@ We use a roofline-type analysis only for the memory-bound operations, which can
 be new in your model and may not have good kernels yet. Here the roofline is a
 quick check of each kernel's efficiency: a memory-bound operator that reaches
 only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
-to max out the bandwidth in this effort; anything above about 60% counts as
+to max out the bandwidth in this effort. Anything above about 60% counts as
 good enough.</p>
 <p>Once each operator performs well enough, the main tool is the fake PG. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
-and from them estimate the time of a layer, and so of the whole step, all from
-fake PG runs on a single GPU. All measurements run on one GB300
+and from them estimate the time of a layer, and so of the whole step. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.</p>
 <p>If the frozen-kernel assumption is wrong, we would not know the real performance ceiling, and could
-pick the wrong config. But in practice these models are retuned as the model
+pick the wrong config. But in practice these performance models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.</p>
 <h3 id="sec-latency-1-1">4.1.1 Memory Bandwidth Bound Ops</h3>
@@ -1735,8 +1737,7 @@ kernels.</p>
 <p>Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
 bandwidth they use. Most of them are the usual suspects, but two stand out:</p>
 <ul>
-<li><strong>The attention residuals</strong>, new in Kimi K3. Written in plain PyTorch, their
-  mix reached only 2% of the bandwidth.</li>
+<li><strong>The attention residuals</strong>, new in Kimi K3. Written in plain PyTorch, they reached only 2% of the bandwidth.</li>
 <li><strong>FSDP's copy-in and copy-out</strong>, the ops right before and after FSDP's
   all-gathers and reduce-scatters: copying the gathered weights out of the
   communication buffer, and the gradients into it. These are FSDP's costs, not
@@ -1757,7 +1758,7 @@ traces of our 512-GPU runs at 64K, which the model adds to the memory-bound
 time.</em></p>
 <p>The attention residuals' 2% was exactly the kind of red flag this roofline
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
-Triton kernel: it reaches 34% in the step, 17x faster. For most other local
+Triton kernel. It reached 34% bandwidth utilization. For most other local
 regions, <code>torch.compile</code> was enough.</p>
 <div class="caveat"><div class="caveat-label">Caveat</div><p>These memory-bound kernels likely have room to improve, and the model takes them as they are: speed them up, and the step can run faster than the model predicts. That is <strong>deliberate</strong>: the goal here is to rank the parallelism configs that fit in memory, not to optimize compute.</p></div>
 
@@ -1765,14 +1766,14 @@ regions, <code>torch.compile</code> was enough.</p>
 compute-bound ones.</p>
 <h3 id="sec-latency-1-2">4.1.2 Compute-bound Ops at Each Config&#x27;s Shapes</h3>
 
-<p>We assume the compute ops are well optimized and measure them with the fake PG. So instead of tuning them, let's build intuition for how
+<p>We assume the compute ops are well optimized and measure them with the fake PG. Let's build intuition for how
 parallelism changes each one.</p>
 <p><strong>Dense GEMMs.</strong> A linear's forward GEMM is <code>(M x K) @ (K x N)</code>, where <code>M</code> is the
 tokens (rows), <code>K</code> the input width and <code>N</code> the output width. The rows are a
 microbatch's tokens on one GPU, set by the microbatch size and the sequence
 length. For example, with FSDP 512 + EP 64 at 8K, a microbatch is one 8K
-sequence, so <code>M</code> is 8,192. A larger microbatch makes <code>M</code> larger; CP shrinks it
-by its degree (64K with CP 16 gives 4,096). TP does not touch <code>M</code>. It shrinks <code>N</code>
+sequence, so <code>M</code> is 8,192. A larger microbatch makes <code>M</code> larger. CP shrinks it
+by its degree. TP does not touch <code>M</code>, it shrinks <code>N</code>
 for column-parallel linears and <code>K</code> for row-parallel ones.</p>
 <p>Most of the dense work is in wide weights like the q projection (<code>K</code> = 7,168,
 <code>N</code> = 12,288). The narrowest is MLA's <code>wkv_b</code> (<code>K</code> = 512). Our dense linears
@@ -1792,7 +1793,7 @@ stay bf16), so here is how both perform in MXFP8 as <code>M</code> varies:</p>
 </ul>
 <p>The model counts MXFP8's quantization kernels (activations, gradients and
 weights to 8 bits) separately, with the memory-bound ops.</p>
-<p>So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.</p>
+<p>So the majority of the dense GEMMs (the wide projections take most of the dense gemms time) are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.</p>
 <p><strong>DistMoE's experts.</strong> We want the same study for DistMoE's grouped GEMMs. The
 question is what plays the role of <code>M</code> here, and it is not the token count.
 Each MoE layer gets the local tokens (the dense GEMMs' <code>M</code>), and every token goes
@@ -1811,10 +1812,10 @@ with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.</p>
 <div class="figure"><svg viewBox="0 0 700 368" width="100%" role="img" aria-label="DistMoE efficiency against local tokens, EP 64 and EP 32, 8K and 32K"><line x1="128" x2="666" y1="209.1" y2="209.1" stroke="#e1e0d9"/><text x="122" y="213.1428571428571" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40%</text><line x1="128" x2="666" y1="147.4" y2="147.4" stroke="#e1e0d9"/><text x="122" y="151.42857142857144" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">44%</text><line x1="128" x2="666" y1="85.7" y2="85.7" stroke="#e1e0d9"/><text x="122" y="89.71428571428578" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48%</text><line x1="128" x2="666" y1="24.0" y2="24.0" stroke="#e1e0d9"/><text x="122" y="28.0" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52%</text><line x1="128" x2="666" y1="240" y2="240" stroke="#52514e" stroke-width="1.2"/><line x1="168.6" x2="168.6" y1="240" y2="244" stroke="#52514e"/><text x="168.6452119163062" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2K</text><line x1="319.9" x2="319.9" y1="240" y2="244" stroke="#52514e"/><text x="319.92206666107916" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4K</text><line x1="471.2" x2="471.2" y1="240" y2="244" stroke="#52514e"/><text x="471.1989214058521" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8K</text><line x1="622.5" x2="622.5" y1="240" y2="244" stroke="#52514e"/><text x="622.475776150625" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16K</text><text x="397.0" y="272" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">local tokens per microbatch on a GPU (rows per rank), log2 axis</text><text x="122" y="294" font-size="10" fill="#52514e" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">rows/expert, EP 64</text><text x="168.6452119163062" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.3K</text><text x="319.92206666107916" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.7K</text><text x="471.1989214058521" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9.4K</text><text x="622.475776150625" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">18.7K</text><text x="122" y="310" font-size="10" fill="#52514e" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">rows/expert, EP 32</text><text x="168.6452119163062" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1.2K</text><text x="319.92206666107916" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.3K</text><text x="471.1989214058521" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.7K</text><text x="622.475776150625" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9.4K</text><polyline fill="none" stroke="#2a78d6" stroke-width="2" points="168.6,204.9 319.9,139.6 471.2,105.3"/><g><title>EP 32, 8K: 2,048 local tokens, 1,170 rows per expert, 40.3% of peak</title><circle cx="168.6" cy="204.9" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="158.6452119163062" y="216.8610974047997" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40%</text><g><title>EP 32, 8K: 4,096 local tokens, 2,341 rows per expert, 44.5% of peak</title><circle cx="319.9" cy="139.6" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="309.92206666107916" y="151.57028222522138" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">45%</text><g><title>EP 32, 8K: 8,192 local tokens, 4,681 rows per expert, 46.7% of peak</title><circle cx="471.2" cy="105.3" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="461.1989214058521" y="117.29414525244798" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-dasharray="6 4" points="471.2,80.3 622.5,77.4"/><g><title>EP 32, 32K: 8,192 local tokens, 4,681 rows per expert, 48.4% of peak</title><circle cx="471.2" cy="80.3" r="5" fill="#f9f9f7" stroke="#2a78d6" stroke-width="2"/></g><text x="481.1989214058521" y="92.28999445253069" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48%</text><g><title>EP 32, 32K: 16,384 local tokens, 9,362 rows per expert, 48.5% of peak</title><circle cx="622.5" cy="77.4" r="5" fill="#f9f9f7" stroke="#2a78d6" stroke-width="2"/></g><text x="632.475776150625" y="89.41506101758588" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><polyline fill="none" stroke="#eb6834" stroke-width="2" points="168.6,155.2 319.9,96.2 471.2,97.3"/><g><title>EP 64, 8K: 2,048 local tokens, 2,341 rows per expert, 43.5% of peak</title><circle cx="168.6" cy="155.2" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="158.6452119163062" y="151.19210475735065" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">43%</text><g><title>EP 64, 8K: 4,096 local tokens, 4,681 rows per expert, 47.3% of peak</title><circle cx="319.9" cy="96.2" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="309.92206666107916" y="92.23128794706864" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><g><title>EP 64, 8K: 8,192 local tokens, 9,362 rows per expert, 47.2% of peak</title><circle cx="471.2" cy="97.3" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="461.1989214058521" y="93.32608701075048" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><polyline fill="none" stroke="#eb6834" stroke-width="2" stroke-dasharray="6 4" points="471.2,67.6 622.5,75.7"/><g><title>EP 64, 32K: 8,192 local tokens, 9,362 rows per expert, 49.2% of peak</title><circle cx="471.2" cy="67.6" r="5" fill="#f9f9f7" stroke="#eb6834" stroke-width="2"/></g><text x="481.1989214058521" y="63.55538486896671" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><g><title>EP 64, 32K: 16,384 local tokens, 18,725 rows per expert, 48.6% of peak</title><circle cx="622.5" cy="75.7" r="5" fill="#f9f9f7" stroke="#eb6834" stroke-width="2"/></g><text x="632.475776150625" y="71.73524091729959" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><line x1="68" x2="90" y1="358" y2="358" stroke="#eb6834" stroke-width="2"/><text x="96" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 64, 8K</text><line x1="188" x2="210" y1="358" y2="358" stroke="#eb6834" stroke-width="2" stroke-dasharray="6 4"/><text x="216" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 64, 32K</text><line x1="308" x2="330" y1="358" y2="358" stroke="#2a78d6" stroke-width="2"/><text x="336" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 32, 8K</text><line x1="428" x2="450" y1="358" y2="358" stroke="#2a78d6" stroke-width="2" stroke-dasharray="6 4"/><text x="456" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 32, 32K</text></svg></div>
 
 <ul>
-<li><strong>At 8K, EP 64 beats EP 32</strong>, by 3 points at 2K local tokens, shrinking to
+<li><strong>At 8K sequence length (the solid lines), EP 64 beats EP 32</strong>, by 3 points at 2K local tokens, shrinking to
   under half a point at 8K local tokens. Efficiency plateaus at roughly 4,700
   rows per expert.</li>
-<li><strong>At 64K, CP sets the rows.</strong> With CP 16, each GPU holds 4K tokens of a
+<li><strong>At 64K sequence length (the dashed lines), CP sets the rows.</strong> With CP 16, each GPU holds 4K tokens of a
   sequence, which at EP 64 is about 4,700 rows per expert: right at the knee.
   CP 8 doubles that, and TP 2 without CP (32K tokens per GPU) is far above it.
   (The dashed lines are steps measured at 32K, where the same local tokens
@@ -1822,6 +1823,7 @@ with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.</p>
 </ul>
 <div class="rule" id="insight-latency-1"><div class="rule-label">Nugget</div><p>Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.</p></div>
 
+<p>So for the most part, DistMoE compute is also well optimized. We can expect to see a small perf drop (3%) for 8K context length at 2K microbatch size. But apart from that, the difference is small.</p>
 <p><strong>Attention.</strong> And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 43-45% of bf16
 peak at 8K and 53-54% at 64K, whatever the TP or CP split (with Ulysses CP,
 each GPU runs the whole sequence for a share of the heads).</p>
@@ -1835,7 +1837,7 @@ difference decides the 64K ranking (<a href="#sec-ranking">Section 5</a>).</p>
 <h3 id="sec-latency-1-3">4.1.3 The Optimizer Step</h3>
 
 <p>Kimi K3 uses DistMuon. Muon orthogonalizes whole weight matrices, but
-fortunately the routed experts (98% of the weights) need no communication: a
+fortunately the routed experts (98% of the weights) need no communication. A
 GPU's shard of them is two whole experts, which it orthogonalizes in place. The
 dense weights need only about 0.2 GB each way per GPU. So the optimizer is
 almost all compute, about the same per GPU in every config. Measured in
@@ -1886,18 +1888,14 @@ numbers add up. <strong>This does not include any communication</strong>.</p>
 </tr>
 </tbody>
 </table>
-<p>The PP 8 column is derived: it scales the per-layer times measured at the same
-shapes. As a check, a real PP 8 run on
-the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B,
-16M tokens) measured 23.9 s per step, against the model's 24.2 s for the same
-setup.</p>
 <p>The main difference is FSDP's weight work. For every microbatch, FSDP copies
 each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.</p>
-<p>This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
-communication, so let's bring that in.</p>
+<p>This wraps up the compute model: measure the kernels with the fake PG, and
+check the memory-bound ones against a roofline. It leaves out communication,
+so let's bring that in.</p>
 <h2 id="sec-latency-2">4.2 Communication Latency Model</h2>
 
 <p>We model communication in two parts: how long each collective takes on its
@@ -1994,9 +1992,9 @@ measured it over a range of sizes and read it at each collective's size.</p>
 <p><strong>CP</strong>'s collectives also stay inside an NVL domain: MLA's all-to-alls and KDA's
 recurrent state passed between ranks. We take the bytes each moves over the
 measured NVLink bandwidth at that size.</p>
-<p><strong>PP</strong> sends each hop from one GPU to one GPU, through one NIC: 90% of its line
-rate in our measurements, at any number of NVL domains. <a href="#sec-latency-3">Section 4.3</a> covers
-what a hop carries.</p>
+<p><strong>PP</strong> sends each hop from one GPU to one GPU, through one NIC, and we
+measured it at 90% of the NIC's line rate. <a href="#sec-latency-3">Section 4.3</a> covers what a hop
+carries.</p>
 <p><strong>EP</strong> needs a little more work, because of how DistMoE works. DistMoE overlaps
 compute and communication at a fine grain inside a persistent kernel: it moves
 tokens with loads and stores into the other GPUs' memory, not with an NCCL
@@ -2027,12 +2025,8 @@ EP's dispatch and combine in three steps:</p>
   dispatch's bytes (the combine stays bf16): about 3.4 s.</li>
 </ul>
 <p>An EP group larger than an NVL domain sends part of its dispatch and combine
-over InfiniBand, where it gets slow. An EP group of 128 GPUs spans two NVL
-domains, so half of each GPU's rows cross InfiniBand: tens of seconds per step at 8K.
-This is not a ring, so the earlier nugget does not apply: each GPU's rows to
-the other domain leave through its own NIC only, and InfiniBand is the
-bottleneck. So PP 4, whose stages have 128 GPUs, keeps EP at 64, inside one
-NVL domain.</p>
+over InfiniBand, where it gets slow. So at PP 4, whose stages have 128 GPUs,
+we keep EP at 64.</p>
 <p>That covers how we estimate each collective's time on its own.</p>
 <h3 id="sec-latency-2-2">4.2.2 Overlap Is Not Free</h3>
 
@@ -2094,7 +2088,7 @@ down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it):<
 linears (<code>AsyncTensorParallelTransform</code>), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
 run in sequence with attention.</p>
-<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.</p></div>
+<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x in our measurements.</p></div>
 
 <h2 id="sec-latency-3">4.3 Pipelines: Hops and Schedules</h2>
 
@@ -2176,38 +2170,39 @@ each parallelism has a different window to hide in:</p>
 <tbody>
 <tr>
 <td>FSDP</td>
-<td>all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward)</td>
-<td>NVLink within a PP stage; without PP it spans both NVLink and InfiniBand</td>
-<td>the neighbouring layer's compute (one layer ahead)</td>
+<td>all-gather of each layer's weights (forward, backward), reduce-scatter of its gradients (backward)</td>
+<td>NVLink within a PP stage; NVLink and InfiniBand without PP</td>
+<td>the adjacent layer's compute (one layer ahead)</td>
 </tr>
 <tr>
 <td>EP</td>
-<td>token dispatch and combine, per MoE layer and pass</td>
+<td>token dispatch and combine, per MoE layer</td>
 <td>NVLink (EP 64 fits in one NVL domain)</td>
-<td>nothing separate: DistMoE moves the tokens inside its own kernels (<a href="#sec-latency-2-1">Section 4.2.1</a>)</td>
+<td>the routed experts, inside DistMoE's kernels (<a href="#sec-latency-2-1">Section 4.2.1</a>)</td>
 </tr>
 <tr>
 <td>TP</td>
-<td>all-gather before column-parallel linears, reduce-scatter after row-parallel ones</td>
+<td>all-gather before the sharded linears, reduce-scatter after</td>
 <td>NVLink</td>
-<td>with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it</td>
+<td>their GEMMs (async TP), except the gather before the attention projections</td>
 </tr>
 <tr>
 <td>CP</td>
-<td>MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks</td>
+<td>MLA: Ulysses all-to-alls; KDA: recurrent state</td>
 <td>NVLink</td>
-<td>nothing today: attention waits for its all-to-all, and the next op for the one after it</td>
+<td>nothing: attention waits for them</td>
 </tr>
 <tr>
 <td>PP</td>
-<td>activations and the AttnRes block stack between stages</td>
-<td>InfiniBand (stages sit in different NVL domains)</td>
-<td>nothing: on the critical path</td>
+<td>hidden state and AttnRes blocks between stages</td>
+<td>InfiniBand</td>
+<td>other chunks' work when interleaved; exposed under 1F1B (<a href="#sec-latency-3">Section 4.3</a>)</td>
 </tr>
 </tbody>
 </table>
 <p>Our step model uses this table to work out how much of each collective is
-exposed, and the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</a>. Then:</p>
+exposed, and charges the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</a> on the rest.
+Then:</p>
 <ul>
 <li><strong>Without PP</strong> (FSDP 512 + EP 64), the step is one microbatch's time through
   all 93 layers, times the number of microbatches.</li>
@@ -2219,7 +2214,7 @@ exposed, and the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</
 <p>Each config also runs the remat and offload settings it picked in <a href="#sec-activations-3">Section 3.3</a>,
 so the compute model charges what those recompute and offload cost.</p>
 <hr class="section-sep">
-<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">9 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>And finally, without further ado: these are the configs of <a href="#sec-activations-3">Section 3.3</a> that
 fit in memory, ranked by the step time the performance model predicts
@@ -2231,12 +2226,11 @@ Esc releases). The toggle at the top right switches to 64K.</p>
 <p>First, the winners:</p>
 <ul>
 <li><strong>At 8K, interleaved PP 8 leads</strong>: <code>v = 4</code> at 33.2 s (1,972 tokens per
-  second per GPU), with <code>v = 2</code> 0.3 s behind, then PP 4 at <code>v = 4</code> and <code>v = 2</code>
-  (34.0 s and 34.3 s). FSDP 512 with two sequences per microbatch is 3.0 s
+  second per GPU), with <code>v = 2</code> 0.3 s behind. PP 4 follows closely behind. FSDP 512 with two sequences per microbatch is 3.0 s
   behind (36.2 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.</li>
 <li><strong>At 64K, FSDP 256 with TP 2 wins</strong> (43.8 s, 1,495 tokens per second per
-  GPU): 3.1 s ahead of the best PP config (PP 4, <code>v = 2</code>, with CP 16) and
+  GPU): 3.1 s ahead of the best PP config and
   3.6 s ahead of FSDP 256 with CP 2.</li>
 </ul>
 <p>Let's look deeper into these rankings, and see whether what we learned
@@ -2258,14 +2252,11 @@ the leader, and even with two sequences per microbatch it is 3.0 s behind
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.</li>
 </ul>
-<p>At 64K, FSDP wins because <strong>the step is just two microbatches</strong>: FSDP gathers
+<p>At 64K, FSDP wins because <strong>the step is just two microbatches</strong> (it has TP=2). FSDP gathers
 each layer twice per step, and the long sequence gives it plenty of compute to
 hide behind. What is left is 0.7 s of weight prep and 1.1 s of overlap
 slowdown. PP, on the other hand, now needs CP to fit (<a href="#sec-activations-3">Section 3.3</a>), and
-the best PP configs use CP 8 or 16, which costs more than FSDP's overheads:
-KDA runs 2x slower per token under CP (<a href="#sec-latency-1-2">Section 4.1.2</a>), which adds 4 to 6 s
-of compute, and the bubble and CP's exposed communication add 1.5 to 3.5 s
-on top.</p>
+the best PP configs use CP 8 or 16, which costs more than FSDP's overheads. Additionally, PP has to pay its bubble overhead.</p>
 <h2 id="sec-ranking-2">5.2 Why PP 8 Wins</h2>
 
 <p><strong>PP 8 vs PP 16.</strong> At the same split and schedule, PP 16 is slower every time:
@@ -2324,11 +2315,6 @@ bubble:</p>
 <ul>
 <li>The bubble shrinks with <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 3x at <code>v = 2</code> and
   6x at <code>v = 4</code>. That is why <code>v = 4</code> comes out 0.3 s ahead of <code>v = 2</code>.</li>
-<li><strong>Our 512-GPU runs did not see that gain:</strong> at 4K, <code>v = 4</code> ran as fast as
-  <code>v = 2</code>, at 64K the two were within 0.4%, and at 8K <code>v = 4</code> ran out of memory
-  where <code>v = 2</code> fit. Each extra chunk brings costs the model leaves out (its
-  own CUDA graphs and their memory, and its own sends and receives), so read
-  <code>v = 4</code>'s lead as optimistic.</li>
 <li>The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.</li>
 <li>The cost is memory: interleaving holds more microbatches in flight
@@ -2364,92 +2350,24 @@ then experiments to find a block size that keeps the model accurate enough. I
 like to think of it as an example of codesign, and this kind of performance
 model lets model developers and infra engineers agree early on the first-order
 bottlenecks.</p>
-<h2 id="sec-ranking-5">5.5 TP or CP?</h2>
-
-<p>We built the mental model for this in <a href="#sec-activations-2-2">Section 3.2.2</a>. TP wins when FSDP's
-communication holds a config back, since it shrinks the dense weights FSDP
-moves, and otherwise CP's lighter communication makes it at least as good. The
-ranking mostly agrees, with one twist at 64K:</p>
-<table>
-<thead>
-<tr>
-<th>Config</th>
-<th>TP</th>
-<th>CP</th>
-<th>Faster</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>8K, FSDP + EP 64, degree 2</td>
-<td>77.3 s</td>
-<td>83.3 s</td>
-<td>TP, by 5.9 s</td>
-</tr>
-<tr>
-<td>64K, FSDP + EP 64, degree 2</td>
-<td>43.8 s</td>
-<td>47.4 s</td>
-<td>TP, by 3.6 s</td>
-</tr>
-<tr>
-<td>8K, PP 8 interleaved <code>v = 2</code>, degree 2</td>
-<td>35.9 s</td>
-<td>36.3 s</td>
-<td>TP, by 0.4 s</td>
-</tr>
-<tr>
-<td>64K, PP 8 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
-<td>49.0 s</td>
-<td>47.7 s</td>
-<td>CP, by 1.3 s</td>
-</tr>
-<tr>
-<td>64K, PP 4 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
-<td>47.5 s</td>
-<td>46.9 s</td>
-<td>CP, by 0.6 s</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>Without PP, TP wins.</strong> FSDP gathers every layer every microbatch, and TP
-  shrinks what it gathers, while CP only multiplies the microbatches. At 64K
-  there is a second reason: KDA runs 2x slower per token under CP, and TP 2
-  speeds it up 1.8x (<a href="#sec-latency-1-2">Section 4.1.2</a>). That is 2.7 s of the 3.6 s.</li>
-<li><strong>Under PP, they are within about a second.</strong> ZeRO-1 moves the weights once
-  per step, so TP's smaller weights save little. Async TP hides most of TP's
-  communication (about 1 s stays exposed or slows the compute), and CP pays
-  instead with the slower KDA kernel.</li>
-</ul>
-<p>So is TP the answer for long context? Not once the sequence has to be split
-anyway. Under PP at 64K, every config splits it over 8 or 16 GPUs, and giving
-part of that split to TP (CP 8 x TP 2) is slower than leaving it all to CP
-(CP 16). TP's degree is also capped by the heads and the NVL domain, so the
-longer the sequence, the more of the split falls to CP. Nugget time:</p>
-<div class="rule" id="insight-ranking-1"><div class="rule-label">Nugget</div><p>TP wins where FSDP's communication holds a config back, because it shrinks what FSDP moves. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.</p></div>
-
-<h2 id="sec-ranking-6">5.6 How Far to Trust the Ranking: Iterate on the Model</h2>
+<h2 id="sec-ranking-5">5.5 How Far to Trust the Ranking: Iterate on the Model</h2>
 
 <p>We have now worked out, from first principles, which configs to run and why.
-But in the end it is a performance model, and it can guess wrong. As a check,
-it replays 30 runs of Kimi K3 on 512 GB300s, from 4K to 1M context, each with
-its own layout, batch and remat or offload setting. Its step times are 23%
-optimistic to 7% pessimistic, 7% optimistic in the median. Within a context,
-it orders the runs exactly at 8K and 16K and nearly at 1M. At 64K it does not:
-three runs measured within 0.4% of each other, and the model spreads them by
-4%, in reverse order. Gaps under about 5% are noise, for the model and for
-repeated runs alike.</p>
+But in the end it is a performance model, and it can guess wrong. To check it, I replayed Shuhua's 30 runs of
+Kimi K3 on 512 GB300s, from 4K to 1M context, each with its own parallelism
+config. The model's step times
+are 23% optimistic to 7% pessimistic, 7% optimistic in the median. Within a
+context, it orders the runs exactly at 8K and 16K and nearly at 1M. At 64K it
+does not: three runs measured within 0.4% of each other, and the model spreads
+them by 4%, in a different order. Gaps under about 5% are noise, for the model
+and for repeated runs alike.</p>
 <p>So read the two winners with that in mind. At 8K, the model's leader, PP 8 at
 <code>v = 4</code>, is only 0.3 s ahead of <code>v = 2</code>, well within that noise, and the runs
 found <code>v = 2</code> fastest (and <code>v = 4</code> out of memory at 8K), so <code>v = 2</code> is the one
-to run. Its pick offloads 123 GB per GPU to the CPU, under the 172 GB host budget
-(<a href="#sec-setup-2">Section 1.2</a>); the 8K offload runs that pinned more than that (about 200 GB
-per GPU) started at a third of the speed and were still speeding up after 12
-updates. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
+to run. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
 groups (one rank's real allocations on one GPU) puts it about 10 GB over its
 budget with today's DistMoE build and CUDA graphs, so it needs more of its
-state on the host; the model still puts that variant at about 1,470 tokens per
+state on the host. The model still puts that variant at about 1,470 tokens per
 second per GPU, ahead of the rest.</p>
 <p>Before committing to a hero run, take the top five configs, run them
 on the cluster, and feed what they show back into the model. In a large pretraining run, a model
@@ -2461,20 +2379,22 @@ right trade-offs.</p>
 
 <p>If you have reached this section, I hope this was helpful. I learnt a lot by
 working from first principles. The TorchTitan team is now planning to formalize
-this playbook in the repo, so that we can run this kind of study for every new model and
-give reasonable parallelism configs early.</p>
+this playbook in the repo, so that we can run this kind of study for every new
+model and give reasonable parallelism configs early.</p>
 <p>The goals of this post are mixed: personal learning (those nuggets), and a
-playbook that uses a performance model to find fast parallelism configs. But I think the main
-takeaway is simple: build a performance model like this yourself, once. The
+playbook that uses a performance model to find fast parallelism configs. But I
+think the main takeaway is simple: build a performance model like this yourself, once. The
 playbook carries over, but the model you have to build for your own setup. If I
 convince one of you to do that, I will call this post a success.</p>
-<p>This is also my first attempt at building such a performance model, so I am sure
+<p>This is also my first attempt at building such a performance model, so I am
+sure
 a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
-let me know.</p>
-<p>And do read up on the <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake PG</a>.
-It is the central piece of this playbook, and it lets you do a lot on
-a single GPU instead of waiting for a cluster.</p>
+<a href="https://github.com/anijain2305/anijain2305.github.io/issues">let me know</a>.</p>
+<p>Finally, you can read this post as one long advertisement for the
+<a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake PG</a>.
+It is the central piece of this playbook, and it lets you do a lot on a single
+GPU instead of waiting for a cluster.</p>
 <hr class="section-sep">
 <details class="appendix"><summary><h1 id="sec-methodology">Appendix A: Methodology</h1></summary><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -2627,24 +2547,25 @@ on 4 GPUs, so it only suits communicators off the critical path.</p></details>
 <p>This post is the result of many people teaching me the right way to approach a
 problem like this one. A big thank you to:</p>
 <ul>
-<li><strong>Tianyu Liu</strong>, for spending three hours with me on the post and finding big
+<li><strong><a href="https://x.com/shuhuayu_">Shuhua Yu</a></strong>, for the <a href="https://shuhuayu.github.io/studies/kimi-k3.html">scaling study of Kimi K3 on 512
+  GB200s</a> that came before
+  this one. Shuhua also did the hard job of actually running the pretraining
+  on 512 GPUs at many different context lengths, and fought through many
+  subtle issues that this roofline silently benefits from. Those runs also
+  exposed flaws in this roofline model. Great thanks to him!</li>
+<li><strong><a href="https://x.com/__tianyu">Tianyu Liu</a></strong>, for spending three hours with me on the post and finding big
   holes in both my understanding and the post.</li>
-<li><strong>Sanket Purandare</strong>, for motivating the TorchTitan team to focus on
+<li><strong><a href="https://x.com/sanketpurandare">Sanket Purandare</a></strong>, for motivating the TorchTitan team to focus on
   rooflines, and for valuable input that made the post more comprehensive.</li>
 <li><strong>Natalia Gimelshein</strong>, for sharing the practical advice that is common
   knowledge in distributed training, which my first drafts had completely
   missed.</li>
-<li><strong>Edward Yang</strong>, for the DeepSeek-V3 roofline post that inspired this one, and
+<li><strong><a href="https://x.com/ezyang">Edward Yang</a></strong>, for the DeepSeek-V3 roofline post that inspired this one, and
   for valuable input and fixes.</li>
 <li><strong>Chien-Chin Huang</strong>, for using this study to model the open-weight Muse
   Spark model, and for finding the opportunities for remat and offload that
   were missing from the recipe.</li>
-<li><strong>Shuhua Yu</strong>, for the <a href="https://shuhuayu.github.io/studies/kimi-k3.html">scaling study of Kimi K3 on 512
-  GB200s</a> that came before
-  this one: some of the inspiration for this post came from it, it prompted me
-  to learn about rooflines, and its performance data helped validate the
-  approach.</li>
-<li><strong>The entire TorchTitan team</strong>, for listening to me ramble for an hour and a
+<li><strong>The entire <a href="https://x.com/pytorch_titan">TorchTitan team</a></strong>, for listening to me ramble for an hour and a
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
