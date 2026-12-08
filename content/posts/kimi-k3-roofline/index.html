@@ -3,7 +3,7 @@ title: "What Is the Fastest Way to Train Kimi K3 on 512 GB300s?"
 description: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s."
 summary: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-12-07T11:23:00-08:00
+lastmod: 2026-12-08T09:16:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
@@ -53,8 +53,8 @@ For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
 expert parallelism.</p>
 <p>I also want to give a loud shout-out to <a href="https://x.com/shuhuayu_">Shuhua Yu</a>, who did the hard job of
-actually pretraining Kimi K3 on 512 GB300s and babysitting many different
-parallelism configs. Along the way, he found and fixed many subtle issues that
+actually benchmarking Kimi K3 training throughput on 512 GB300s, babysitting
+many different parallelism configs. Along the way, he found and fixed many subtle issues that
 this post and its performance model silently benefit from. I also used the
 results of his runs to validate and refine parts of the performance model. A
 huge thanks for his work.</p>
@@ -2353,7 +2353,7 @@ bottlenecks.</p>
 <h2 id="sec-ranking-5">5.5 How Far to Trust the Ranking: Iterate on the Model</h2>
 
 <p>We have now worked out, from first principles, which configs to run and why.
-But in the end it is a performance model, and it can guess wrong. To check it, I replayed Shuhua's 30 runs of
+But in the end it is a performance model, and it can guess wrong. To check it, I replayed Shuhua's 30 benchmark runs of
 Kimi K3 on 512 GB300s, from 4K to 1M context, each with its own parallelism
 config. The model's step times
 are 23% optimistic to 7% pessimistic, 7% optimistic in the median. Within a
@@ -2549,8 +2549,8 @@ problem like this one. A big thank you to:</p>
 <ul>
 <li><strong><a href="https://x.com/shuhuayu_">Shuhua Yu</a></strong>, for the <a href="https://shuhuayu.github.io/studies/kimi-k3.html">scaling study of Kimi K3 on 512
   GB200s</a> that came before
-  this one. Shuhua also did the hard job of actually running the pretraining
-  on 512 GPUs at many different context lengths, and fought through many
+  this one. Shuhua also did the hard job of actually benchmarking training
+  throughput on 512 GPUs at many different context lengths, and fought through many
   subtle issues that this roofline silently benefits from. Those runs also
   exposed flaws in this roofline model. Great thanks to him!</li>
 <li><strong><a href="https://x.com/__tianyu">Tianyu Liu</a></strong>, for spending three hours with me on the post and finding big
