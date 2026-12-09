@@ -1,3 +1,7 @@
-{{- /* Errata are off for now: corrections come through issues, not a curated
-       list. To bring the list back, render .Params.errata here again. */ -}}
-{{ with site.Params.issuesURL }}<section id="errata" class="errata"><p class="feedback">Spotted an error? <a href="{{ . }}">Open an issue</a>.</p></section>{{ end }}
+<section id="errata" class="errata"{{ with .Params.errata }} aria-labelledby="errata-title"{{ end }}>
+  {{- with .Params.errata }}
+  <h2 id="errata-title" class="errata-title">Corrections and errata</h2>
+  <ul>{{ range . }}<li><strong>{{ time.Format "January 2, 2006" .date }}:</strong> {{ .text | markdownify }}</li>{{ end }}</ul>
+  {{- end }}
+  {{ with site.Params.issuesURL }}<p class="feedback">Spotted an error? <a href="{{ . }}">Open an issue</a>.</p>{{ end }}
+</section>

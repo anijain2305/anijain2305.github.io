@@ -3,13 +3,16 @@ title: "What Is the Fastest Way to Train Kimi K3 on 512 GB300s?"
 description: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s."
 summary: "A performance model built from first principles, and a playbook for using it to rank parallelism configs: memory, compute, and communication for training the 2.78T-parameter Kimi K3 on 512 GB300s. The full post has interactive charts; read it on the web."
 date: 2026-11-03T14:53:00-08:00
-lastmod: 2026-12-08T09:16:00-08:00
+lastmod: 2026-12-09T10:10:00-08:00
 draft: false
 slug: "kimi-k3-roofline"
 layout: interactive
 params:
   article_css: ["article.css", "shell.css"]
   article_js: ["article.js"]
+  errata:
+    - date: 2026-12-09
+      text: "Section 4.2.2 was missing the overlap penalties for FSDP's k = 1 expert shard: its group has one GPU per NVL domain, so it runs on one NIC with far fewer SMs, and slows down less than the multi-NIC collectives (about 1.1x compute, 1.2x collective, measured). The text now describes them. The model already charged them, so no numbers changed. Thanks to [Yanbo Liang](https://x.com/yanboliang) for [flagging it](https://x.com/yanboliang/status/2130553843905937430)."
 ---
 <div class="viz-root"><div class="wrap"><div class="blog">
 <div class="ctx-toggle">Charts at <button data-ctx="8K" class="on">8K</button><button data-ctx="long">64K</button></div>
@@ -2079,6 +2082,12 @@ last 1.88 ms run alone.</p>
 <p><strong>Across NVL domains</strong>, we ran the same experiment with FSDP's collectives and
 saw similar slowdowns (about 1.3x on the compute, 1.7x on the collective), so
 the same formulas hold.</p>
+<p>FSDP's expert shard is the exception. Its group has one GPU per NVL domain,
+so it runs on one NIC, and NCCL uses only 1 (all-gather) to 8
+(reduce-scatter) SMs for it. Measured with one GPU per host, the compute
+slows down about 1.1x and the collective about 1.2x. The model weights the
+two sets of slowdowns by each part's share of FSDP's communication time; at
+FSDP 512, the expert shard is 84% of it.</p>
 <p><strong>PP's hops</strong> cost less. The NIC moves the data itself, so NCCL
 takes one SM per side, and GEMMs on both the sending and the receiving GPU slow
 down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it):</p>
